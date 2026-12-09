@@ -438,7 +438,7 @@ pub fn install_release(app: AppHandle, jobs: tauri::State<Jobs>, file: ReleaseFi
         return Err("not a build the launcher knows".into());
     }
     if net::flagged(&file.repo) {
-        return Err("PortWatch flags this repository as malware; the launcher will not install it".into());
+        return Err("PortWatch flags this repository, so the launcher will not install it".into());
     }
     // Only files from the build's own GitHub releases.
     let prefix = format!("https://github.com/{}/releases/download/", file.repo);
@@ -650,7 +650,7 @@ pub fn build_source(app: AppHandle, jobs: tauri::State<Jobs>, id: String, name: 
         return Err("not a build the launcher knows".into());
     }
     if net::flagged(&repo) {
-        return Err("PortWatch flags this repository as malware; the launcher will not build it".into());
+        return Err("PortWatch flags this repository, so the launcher will not build it".into());
     }
     let cargo = cargo_path().ok_or("Rust is not installed. Download it from https://rustup.rs/ and run the installer, then try again.")?;
     if !msvc_found() {

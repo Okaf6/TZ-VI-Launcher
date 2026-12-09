@@ -2,12 +2,24 @@
 // whether one can be offered at all.
 import type { Asset, Effort, Entry, PortWatch, PwBuild, PwMode } from "$lib/types";
 
-export type RtMode = "off" | "on";
+export type RtMode = "best" | "off" | "on";
+
+export const RT_OPTIONS: { value: RtMode; label: string }[] = [
+  { value: "best", label: "Best" },
+  { value: "off", label: "RT off" },
+  { value: "on", label: "RT on" },
+];
 
 const lower = (s: string | null | undefined) => (s ?? "").toLowerCase();
 
 export function modeOf(b: PwBuild | null, rt: RtMode): PwMode | null {
   if (!b) return null;
+  if (rt === "best") {
+    const off = b.modes?.off ?? b;
+    const on = b.modes?.on ?? null;
+    if (!on) return off;
+    return (scoreOf(on) ?? -1) > (scoreOf(off) ?? -1) ? on : off;
+  }
   return b.modes?.[rt] ?? (rt === "off" ? b : null);
 }
 
@@ -38,22 +50,44 @@ export function entries(pw: PortWatch | null, rt: RtMode): Entry[] {
   return list;
 }
 
-export function flagged(pw: PortWatch | null, repo: string | null): boolean {
-  if (!repo) return false;
+/** The flagged group this repository is in, if PortWatch lists it. */
+export function flagOf(pw: PortWatch | null, repo: string | null) {
+  if (!repo) return null;
   const r = lower(repo);
-  return (pw?.tracker?.flagged ?? []).some((f) => (f.members ?? []).some((m) => m.toLowerCase() === r));
+  return (pw?.tracker?.flagged ?? []).find((f) => (f.members ?? []).some((m) => m.toLowerCase() === r)) ?? null;
 }
 
-/** Why a build cannot be offered, or null. */
-export function blocked(pw: PortWatch | null, e: Entry): string | null {
-  if (!e.repo) return "No public source";
-  if (flagged(pw, e.repo)) return "Flagged as malware";
+export interface Block {
+  label: string;
+  /** PortWatch's own sentence, when there is one. */
+  title?: string;
+  tone: "neutral" | "warn" | "bad";
+}
+
+/** Why a build cannot be offered, or null. "Malware" is used only when PortWatch's own note says so. */
+export function blockOf(pw: PortWatch | null, e: Entry): Block | null {
+  if (!e.repo) return { label: "No public source", title: "PortWatch lists this build, and it has no public repository.", tone: "neutral" };
+  const flag = flagOf(pw, e.repo);
+  if (flag) {
+    const title = [flag.pattern, flag.reason].filter(Boolean).join(". ");
+    const malware = /malware/i.test(`${flag.pattern ?? ""} ${flag.reason ?? ""}`);
+    return malware
+      ? { label: "Flagged as malware", title: title || "PortWatch calls this malware.", tone: "bad" }
+      : { label: "Flagged", title: title || "PortWatch flags this repository.", tone: "warn" };
+  }
   const n = (pw?.tracker?.nukedBuilds ?? []).find((x) => lower(x.repo) === lower(e.repo));
-  if (n) return `Taken down (${n.cause.toUpperCase()}, ${n.at})`;
+  if (n) return { label: `Taken down (${n.cause.toUpperCase()}, ${n.at})`, tone: "bad" };
   const missing = e.effort?.stats?.missingStatus;
-  if (missing === 451) return "Taken down (DMCA)";
-  if (missing === 404) return "Gone from GitHub";
+  if (missing === 451) return { label: "Taken down (DMCA)", tone: "bad" };
+  if (missing === 404) return { label: "Gone from GitHub", tone: "bad" };
   return null;
+}
+
+/** Reports for a card or a system, matching PortWatch's name without caring about case. */
+export function reported(map: Record<string, { reports?: number }> | undefined, name: string): boolean {
+  if (!map) return false;
+  const want = name.toLowerCase();
+  return Object.entries(map).some(([k, v]) => k.toLowerCase() === want && (v.reports ?? 0) > 0);
 }
 
 export function windowsAsset(a: Asset): boolean {

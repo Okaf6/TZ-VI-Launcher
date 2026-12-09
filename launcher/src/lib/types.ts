@@ -283,6 +283,7 @@ export interface PwMode {
   worksShare?: number;
   crashesPerHour?: number;
   byVendor?: Record<string, { reports: number; fps: number }>;
+  byOs?: Record<string, { reports: number; fps: number }>;
 }
 
 export interface PwBuild extends PwMode {
@@ -319,6 +320,10 @@ export interface Nuked {
 export interface Flagged {
   id: string;
   label: string;
+  /** PortWatch's name for the group, such as "Networks of cloned repos". */
+  pattern?: string;
+  /** PortWatch's own sentence about the group. */
+  reason?: string;
   members?: string[];
 }
 

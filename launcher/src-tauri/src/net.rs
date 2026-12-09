@@ -223,7 +223,7 @@ pub fn branch_commit(repo: &str, branch: &str) -> Option<String> {
     (code == 200 && sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
 }
 
-/// PortWatch lists this repository as malware or a fake (from the cached tracker).
+/// PortWatch's flagged list includes this repository (from the cached tracker).
 pub fn flagged(repo: &str) -> bool {
     let Some(tracker) = std::fs::read(cache_dir().join("portwatch-tracker.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else {
         return false;

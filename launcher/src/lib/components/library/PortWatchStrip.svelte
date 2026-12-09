@@ -5,7 +5,7 @@
   import { app } from "$lib/stores/app.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
   import { system } from "$lib/stores/system.svelte";
-  import { fpsOf, modeOf, scoreOf, type RtMode } from "$lib/services/portwatch";
+  import { fpsOf, modeOf, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
   import { ago, grouped, num } from "$lib/services/format";
   import type { Install } from "$lib/types";
   import Segmented from "$lib/components/ui/Segmented.svelte";
@@ -67,10 +67,7 @@
     <Segmented
       label="Ray tracing"
       value={portwatch.rt}
-      options={[
-        { value: "off" as RtMode, label: "RT off" },
-        { value: "on" as RtMode, label: "RT on" },
-      ]}
+      options={RT_OPTIONS}
       onChange={(v) => (portwatch.rt = v)}
     />
   </div>
@@ -84,7 +81,7 @@
       </span>
     </div>
   {:else if !m}
-    <div class="panel px-4 py-3 text-[13px] text-muted">No reports with ray tracing {portwatch.rt}. Switch to see the other mode.</div>
+    <div class="panel px-4 py-3 text-[13px] text-muted">No reports for this ray-tracing mode. Switch to see another.</div>
   {:else}
     <div class="grid grid-cols-[1.25fr_repeat(4,1fr)] gap-3 max-xl:grid-cols-3">
       <!-- Score and rank -->

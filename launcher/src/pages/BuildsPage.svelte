@@ -3,7 +3,7 @@
   import { app } from "$lib/stores/app.svelte";
   import { jobs } from "$lib/stores/jobs.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
-  import { blocked, fpsOf, modeOf, scoreOf, type RtMode } from "$lib/services/portwatch";
+  import { blockOf, fpsOf, modeOf, reported, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
   import { ago, num, pct } from "$lib/services/format";
   import Segmented from "$lib/components/ui/Segmented.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -14,16 +14,31 @@
   import BuildSheet from "$lib/components/builds/BuildSheet.svelte";
 
   let query = $state("");
+  let vendor = $state<"" | "nvidia" | "amd">("");
+  let os = $state<"" | "windows" | "linux">("");
 
   const rows = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    return portwatch.list.filter((e) => !q || e.name.toLowerCase().includes(q) || (e.repo ?? "").toLowerCase().includes(q));
+    return portwatch.list.filter((e) => {
+      if (q && !e.name.toLowerCase().includes(q) && !(e.repo ?? "").toLowerCase().includes(q)) return false;
+      const m = modeOf(e.pw, portwatch.rt);
+      if (vendor && !reported(m?.byVendor, vendor)) return false;
+      if (os && !reported(m?.byOs, os)) return false;
+      return true;
+    });
   });
   const open = $derived.by(() => {
     if (!app.detail) return null;
     const inst = app.installs.find((x) => x.id === app.detail);
     return portwatch.byKey(app.detail) ?? (inst ? portwatch.forInstall(inst.id, inst.repo) : null) ?? installedEntry(app.detail);
   });
+
+  function pickVendor(value: string) {
+    vendor = vendor === value ? "" : value === "amd" ? "amd" : "nvidia";
+  }
+  function pickOs(value: string) {
+    os = os === value ? "" : value === "linux" ? "linux" : "windows";
+  }
 
   function installedEntry(id: string) {
     const i = app.installs.find((x) => x.id === id);
@@ -44,20 +59,23 @@
         {#if portwatch.data}<span class="text-faint">Updated {ago(portwatch.data.age)}.</span>{/if}
       </p>
     </div>
-    <Segmented
-      label="Ray tracing"
-      value={portwatch.rt}
-      options={[
-        { value: "off" as RtMode, label: "RT off" },
-        { value: "on" as RtMode, label: "RT on" },
-      ]}
-      onChange={(v) => (portwatch.rt = v)}
-    />
     <label class="field w-60">
       <Search class="size-3.5 text-faint" />
       <input bind:value={query} placeholder="Search builds" class="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint" />
     </label>
     <Button variant="ghost" busy={portwatch.loading} onclick={() => void portwatch.load(true)} aria-label="Refresh"><RefreshCw class="size-3.5" /></Button>
+  </div>
+  <div class="flex flex-wrap items-center gap-2 px-8 pb-4">
+    <Segmented label="Ray tracing" value={portwatch.rt} options={RT_OPTIONS} onChange={(v) => (portwatch.rt = v)} />
+    <span class="mx-1 hidden h-5 w-px bg-line sm:block"></span>
+    <span class="eyebrow">Runs on</span>
+    {#each [{ value: "nvidia", label: "NVIDIA" }, { value: "amd", label: "AMD" }] as item (item.value)}
+      <button type="button" class="chip press" aria-pressed={vendor === item.value} onclick={() => pickVendor(item.value)}>{item.label}</button>
+    {/each}
+    <span class="mx-1 hidden h-5 w-px bg-line sm:block"></span>
+    {#each [{ value: "windows", label: "Windows" }, { value: "linux", label: "Linux" }] as item (item.value)}
+      <button type="button" class="chip press" aria-pressed={os === item.value} onclick={() => pickOs(item.value)}>{item.label}</button>
+    {/each}
   </div>
 
   <div class="min-h-0 flex-1 overflow-y-auto px-8 pb-8">
@@ -86,9 +104,9 @@
         <tbody>
           {#each rows as e, n (e.key)}
             {@const m = modeOf(e.pw, portwatch.rt)}
-            {@const why = blocked(portwatch.data, e)}
+            {@const why = blockOf(portwatch.data, e)}
             {@const inst = app.installFor(e.key, e.repo)}
-            <tr class="rise group cursor-pointer {why ? 'opacity-55' : inst ? 'bg-accent/[0.045]' : ''}" style="--i: {n}" onclick={() => (app.detail = e.key)}>
+            <tr class="rise group cursor-pointer {why?.tone === 'bad' ? 'opacity-55' : inst ? 'bg-accent/[0.045]' : ''}" style="--i: {n}" onclick={() => (app.detail = e.key)}>
               <td class="num border-b border-line py-2.5 pr-3 pl-4 text-[18px] transition-colors duration-200 group-hover:bg-white/4 {n === 0 ? 'text-accent-strong' : n < 3 ? 'text-fg' : 'text-faint'}">{n + 1}</td>
               <td class="border-b border-line py-2.5 pr-3 transition-colors duration-200 group-hover:bg-white/4">
                 <div class="flex items-center gap-3">
@@ -121,7 +139,7 @@
                     <Badge tone="ok">Installed</Badge>
                     {#if app.hasUpdate(inst.id)}<ArrowUpCircle class="size-4 text-accent-strong" aria-label="Update available" />{/if}
                   {:else if why}
-                    <Badge tone="bad">{why}</Badge>
+                    <Badge tone={why.tone} title={why.title}>{why.label}</Badge>
                   {/if}
                 </div>
               </td>

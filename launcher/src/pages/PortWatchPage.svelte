@@ -4,7 +4,7 @@
   import { portwatch } from "$lib/stores/portwatch.svelte";
   import { api } from "$lib/api/commands";
   import { ago, num, pct } from "$lib/services/format";
-  import { fpsOf, modeOf, scoreOf, type RtMode } from "$lib/services/portwatch";
+  import { fpsOf, modeOf, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
   import { installArt } from "$lib/stores/images.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Segmented from "$lib/components/ui/Segmented.svelte";
@@ -41,10 +41,7 @@
     <Segmented
       label="Ray tracing"
       value={portwatch.rt}
-      options={[
-        { value: "off" as RtMode, label: "RT off" },
-        { value: "on" as RtMode, label: "RT on" },
-      ]}
+      options={RT_OPTIONS}
       onChange={(v) => (portwatch.rt = v)}
     />
     <Button variant="ghost" onclick={() => void app.run(() => api.openUrl("https://portwatch-vi.xyz/"))}>Site<ExternalLink class="size-3.5" /></Button>

@@ -5,7 +5,7 @@
   import { jobs } from "$lib/stores/jobs.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
   import { system } from "$lib/stores/system.svelte";
-  import { blocked, bestAsset, fpsOf, modeOf, scoreOf, windowsAsset, FEATURE_NAMES } from "$lib/services/portwatch";
+  import { blockOf, bestAsset, fpsOf, modeOf, scoreOf, windowsAsset, FEATURE_NAMES } from "$lib/services/portwatch";
   import { ago, bytes, dateOf, grouped, num, pct } from "$lib/services/format";
   import type { Asset, Entry, GitHubInfo, Release } from "$lib/types";
   import Sheet from "$lib/components/ui/Sheet.svelte";
@@ -28,7 +28,7 @@
   let ghLoading = $state(false);
 
   const m = $derived(modeOf(entry.pw, portwatch.rt));
-  const why = $derived(blocked(portwatch.data, entry));
+  const why = $derived(blockOf(portwatch.data, entry));
   const installed = $derived(app.installFor(entry.key, entry.repo));
   /** The folder it goes in: the existing install's, so an update never makes a second copy. */
   const id = $derived(installed?.id ?? entry.key);
@@ -84,7 +84,7 @@
 
   <div class="flex flex-col gap-6">
     <div class="flex flex-wrap gap-1.5">
-      {#if why}<Badge tone="bad">{why}</Badge>{/if}
+      {#if why}<Badge tone={why.tone} title={why.title}>{why.label}</Badge>{/if}
       {#if installed}<Badge tone="ok">Installed · {installed.version}{installed.kind === "source" ? " (built here)" : ""}</Badge>{/if}
       {#if installed && app.hasUpdate(installed.id)}<Badge tone="accent">Update: {app.updates[installed.id]?.latest}</Badge>{/if}
       {#if m?.lab?.reached}<Badge>Reaches: {m.lab.reached}</Badge>{/if}
@@ -99,11 +99,11 @@
     <JobCard {id} />
 
     <section>
-      <h3 class="mb-3 eyebrow">Players' numbers · ray tracing {portwatch.rt}</h3>
+      <h3 class="mb-3 eyebrow">Players' numbers · {portwatch.rt === "best" ? "best ray-tracing mode" : `ray tracing ${portwatch.rt}`}</h3>
       {#if !entry.pw}
         <p class="text-muted">Not on PortWatch's list yet, so no player numbers.</p>
       {:else if !m}
-        <p class="text-muted">No reports with ray tracing {portwatch.rt}.</p>
+        <p class="text-muted">No reports for this ray-tracing mode.</p>
       {:else}
         <div class="grid grid-cols-3 gap-x-6 gap-y-4 panel p-4">
           <Stat value={num(scoreOf(m))} label="Score" />
@@ -181,7 +181,7 @@
       {/if}
 
       {#if why}
-        <Empty title="{why}." body="The launcher does not offer it." tone="bad" />
+        <Empty title={why.label} body={why.title ?? "The launcher does not offer it."} tone={why.tone === "bad" ? "bad" : "neutral"} />
       {:else if !entry.repo}
         <Empty title="No public source" />
       {:else if ghLoading && !gh}
