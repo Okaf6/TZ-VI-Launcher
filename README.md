@@ -16,6 +16,16 @@ Get `TZ-VI.Launcher_<version>_x64-setup.exe` (installer) or `TZ-VI.Launcher.exe`
 from [Releases](https://github.com/Okaf6/TZ-VI-Launcher/releases). The launcher checks this
 page for newer versions and can update itself from the sidebar or Settings.
 
+## Requirements
+
+- Windows 10 or 11, 64-bit, with Microsoft Edge WebView2 (built into Windows 11; the installer
+  adds it on Windows 10 if it is missing).
+- Your own copy of the Xbox Series game: the folder with `game_scarlett_master.exe`.
+- A card and driver the build you pick supports. The Builds page suggests the right file for
+  NVIDIA, AMD or Intel.
+- Only for building a build from source: [Rust](https://rustup.rs/) and Visual Studio's C++
+  build tools. The System page checks both.
+
 ## What it does
 
 - **Builds**: PortWatch's top list: score, fps and fps range, how often it works, crashes an
