@@ -65,6 +65,12 @@ pub struct Config {
     /// The player's shared save folder (the game's `saves`), or "" for each build's own.
     #[serde(default)]
     pub save_dir: String,
+    /// Release notes already shown (`launcher:<tag>`, `build:<id>:<tag>`).
+    #[serde(default)]
+    pub seen_notes: Vec<String>,
+    /// Set once the notes present at the first check were marked seen without showing them.
+    #[serde(default)]
+    pub notes_ready: bool,
 }
 
 fn series_s() -> String {
@@ -82,7 +88,7 @@ fn no() -> bool {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { game_dir: String::new(), console: series_s(), controls: mnk(), selected: String::new(), minimize: false, accent: violet(), save_dir: String::new() }
+        Config { game_dir: String::new(), console: series_s(), controls: mnk(), selected: String::new(), minimize: false, accent: violet(), save_dir: String::new(), seen_notes: Vec::new(), notes_ready: false }
     }
 }
 
@@ -119,7 +125,7 @@ pub struct Status {
     mica: bool,
 }
 
-fn status_of(state: &AppState) -> Status {
+pub(crate) fn status_of(state: &AppState) -> Status {
     let config = config();
     let game_ok = !config.game_dir.is_empty() && Path::new(&config.game_dir).join(TITLE_EXE).exists();
     let (running, started) = {
@@ -257,19 +263,30 @@ fn powershell() -> PathBuf {
 /// Off the window's thread: a command that is not async runs on it, and starting a build
 /// reads files, makes links and may ask the system about the card.
 #[tauri::command]
-pub async fn play(app: AppHandle, id: String) -> Result<Status, String> {
+pub async fn play(app: AppHandle, id: String, no_mods: Option<bool>) -> Result<Status, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        play_now(app.clone(), &state, id)
+        play_now(app.clone(), &state, id, no_mods.unwrap_or(false))
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-fn play_now(app: AppHandle, state: &AppState, id: String) -> Result<Status, String> {
+fn play_now(app: AppHandle, state: &AppState, id: String, no_mods: bool) -> Result<Status, String> {
     if let Some(other) = running_id(&state) {
         return Err(format!("{other} is still running"));
     }
+    // A run without mods that never finished here: its mods go back first.
+    crate::mods::restore_paused(&id);
+    let result = start(app, state, &id, no_mods);
+    if result.is_err() {
+        crate::mods::restore_paused(&id);
+    }
+    result
+}
+
+fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<Status, String> {
+    let id = id.to_owned();
     let install = install::load(&id).ok_or("this build is not installed")?;
     let c = config();
     let game_exe = Path::new(&c.game_dir).join(TITLE_EXE);
@@ -296,6 +313,9 @@ fn play_now(app: AppHandle, state: &AppState, id: String) -> Result<Status, Stri
     }
     // The save folder: the build's own, or linked to the player's shared one.
     crate::saves::link_build(&id)?;
+    if no_mods {
+        crate::mods::pause_all(&id)?;
+    }
     let started = install::now();
 
     let (mut cmd, log, game_log) = match (install.launch.as_str(), install.launch_script()) {
@@ -446,6 +466,8 @@ fn finish(app: &AppHandle, mut run: Run, code: Option<i32>, stopped: bool) {
     // The game has written its settings for the last time: now the changes made in the
     // launcher while it ran go in.
     let _ = crate::options::apply_pending(&run.id);
+    // "Play without mods": its mods go back now the game is closed.
+    crate::mods::restore_paused(&run.id);
     let ended = install::now();
     let window = run.watch.take().map(crate::fps::Watch::finish).unwrap_or_default();
     let logs = crate::fps::session_logs(&run.app_dir, &[&run.game_log, &run.log], &run.exe, &run.id, run.started, ended);
@@ -590,32 +612,154 @@ fn tail(path: &Path, bytes: u64) -> String {
 }
 
 #[derive(Serialize)]
+pub struct LogSource {
+    /// "game", or a path under the build such as `mods/ViceHook.log`.
+    id: String,
+    name: String,
+    /// "game" or "mod".
+    kind: String,
+}
+
+#[derive(Serialize)]
 pub struct LogTail {
     path: String,
     text: String,
     fps: Option<f64>,
+    sources: Vec<LogSource>,
 }
 
-/// Off the window's thread: it reads up to 176 KB of logs once a second while a game runs.
+fn log_files(dir: &Path, root: &Path, kind: &str, out: &mut Vec<LogSource>) {
+    let from = out.len();
+    let mut stack = vec![dir.to_path_buf()];
+    let mut seen = 0;
+    while let Some(d) = stack.pop() {
+        if seen > 400 {
+            break;
+        }
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            seen += 1;
+            let path = e.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("log")) {
+                continue;
+            }
+            let rel = path.strip_prefix(root).unwrap_or(&path);
+            let id = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| id.clone());
+            let folder = rel.parent().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().into_owned());
+            let name = match folder.as_deref() {
+                Some(f) if f != "mods" && f != "shvi" && f != "scripts" && f != "logs" => format!("{f} · {stem}"),
+                _ => stem,
+            };
+            out.push(LogSource { id, name, kind: kind.into() });
+        }
+    }
+    out[from..].sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+}
+
+/// The game log, then every `.log` a mod wrote under `mods\` or Script Hook.
+fn sources_of(state: &AppState, id: &str) -> Vec<LogSource> {
+    let mut out = Vec::new();
+    if newest_log(state, id).is_some() {
+        out.push(LogSource { id: "game".into(), name: "Game".into(), kind: "game".into() });
+    }
+    let app = build_dir(id).join("app");
+    log_files(&app.join("mods"), &app, "mod", &mut out);
+    log_files(&app.join("data").join("shvi"), &app, "mod", &mut out);
+    out
+}
+
+fn picked_log(state: &AppState, id: &str, source: &str) -> Option<PathBuf> {
+    if source.is_empty() || source == "game" {
+        return newest_log(state, id);
+    }
+    let rel = crate::mods::safe_rel(&source.replace('/', "\\"))?;
+    if !rel.extension().is_some_and(|x| x.eq_ignore_ascii_case("log")) {
+        return None;
+    }
+    let app = build_dir(id).join("app");
+    let full = app.join(rel);
+    let mods = app.join("mods");
+    let shvi = app.join("data").join("shvi");
+    if !(full.starts_with(&mods) || full.starts_with(&shvi)) || !full.is_file() {
+        return None;
+    }
+    Some(full)
+}
+
+/// The last part of several logs one after another, each under a `==> name <==` line (the way
+/// `tail` shows many files): the game's first when `with_game`, then every mod log, newest
+/// written last so the end of the view is what changed most recently.
+fn merged_logs(state: &AppState, id: &str, with_game: bool, sources: Vec<LogSource>) -> LogTail {
+    let app = build_dir(id).join("app");
+    let mut parts: Vec<(std::time::SystemTime, String, String)> = Vec::new();
+    let mut game_path = None;
+    for src in sources.iter().filter(|s| if with_game { true } else { s.kind == "mod" }).take(16) {
+        let Some(path) = picked_log(state, id, &src.id) else { continue };
+        let at = std::fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+        let (budget, at) = if src.kind == "game" {
+            game_path = Some(path.clone());
+            (112 * 1024, std::time::UNIX_EPOCH) // the game's log first
+        } else {
+            (24 * 1024, at)
+        };
+        parts.push((at, src.name.clone(), tail(&path, budget)));
+    }
+    parts.sort_by_key(|p| p.0);
+    let mut text = String::new();
+    for (_, name, body) in &parts {
+        text.push_str(&format!("==> {name} <==
+"));
+        text.push_str(body.trim_end());
+        text.push_str("
+
+");
+    }
+    let fps = game_path.and_then(|p| {
+        let detail = tail(&sessions::detail_log(&p), 16 * 1024);
+        crate::fps::live().or_else(|| detail.lines().rev().find_map(|l| crate::fps::frame_on_line(&sessions::plain_log(l)).map(|(f, _)| f)))
+    });
+    let path = if with_game { app.join("logs") } else { app.join("mods") };
+    LogTail { path: path.display().to_string(), text, fps, sources }
+}
+
+/// Off the window's thread: it reads up to 160 KB of one log. `source` is "game" or a mod log
+/// from `sources` (`mods/ViceHook.log`). The list is read again each time, so a new mod log shows up.
 #[tauri::command]
-pub async fn log_tail(app: AppHandle, id: String) -> Result<LogTail, String> {
-    tauri::async_runtime::spawn_blocking(move || log_tail_now(&app.state::<AppState>(), id)).await.map_err(|e| e.to_string())
+pub async fn log_tail(app: AppHandle, id: String, source: Option<String>) -> Result<LogTail, String> {
+    let source = source.unwrap_or_else(|| "game".into());
+    tauri::async_runtime::spawn_blocking(move || log_tail_now(&app.state::<AppState>(), id, source)).await.map_err(|e| e.to_string())
 }
 
-fn log_tail_now(state: &AppState, id: String) -> LogTail {
-    let Some(path) = install::valid_id(&id).then(|| newest_log(&state, &id)).flatten() else {
-        return LogTail { path: String::new(), text: String::new(), fps: None };
+fn log_tail_now(state: &AppState, id: String, source: String) -> LogTail {
+    let empty = LogTail { path: String::new(), text: String::new(), fps: None, sources: Vec::new() };
+    if !install::valid_id(&id) {
+        return empty;
+    }
+    let sources = sources_of(state, &id);
+    if source == "all" || source == "mods" {
+        return merged_logs(state, &id, source == "all", sources);
+    }
+    let Some(path) = picked_log(state, &id, &source) else {
+        return LogTail { sources, ..empty };
     };
     let text = tail(&path, 160 * 1024);
-    // The game's window title first (every build shows its rate there), then the newest
-    // report line: LarpCity's start script sends those to the detailed log beside it.
-    let detail = tail(&sessions::detail_log(&path), 16 * 1024);
-    let fps = crate::fps::live().or_else(|| {
-        [detail.as_str(), text.as_str()]
-            .iter()
-            .find_map(|t| t.lines().rev().find_map(|l| crate::fps::frame_on_line(&sessions::plain_log(l)).map(|(f, _)| f)))
-    });
-    LogTail { path: path.display().to_string(), text, fps }
+    let game = source == "game";
+    let fps = if game {
+        let detail = tail(&sessions::detail_log(&path), 16 * 1024);
+        crate::fps::live().or_else(|| {
+            [detail.as_str(), text.as_str()]
+                .iter()
+                .find_map(|t| t.lines().rev().find_map(|l| crate::fps::frame_on_line(&sessions::plain_log(l)).map(|(f, _)| f)))
+        })
+    } else {
+        None
+    };
+    LogTail { path: path.display().to_string(), text, fps, sources }
 }
 
 #[tauri::command]

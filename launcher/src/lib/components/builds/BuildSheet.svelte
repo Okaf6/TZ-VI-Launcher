@@ -5,7 +5,7 @@
   import { jobs } from "$lib/stores/jobs.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
   import { system } from "$lib/stores/system.svelte";
-  import { blockOf, bestAsset, fpsOf, modeOf, scoreOf, windowsAsset, FEATURE_NAMES } from "$lib/services/portwatch";
+  import { blockOf, bestAsset, releasesForCard, updateOnly, fpsOf, modeOf, scoreOf, windowsAsset, FEATURE_NAMES } from "$lib/services/portwatch";
   import { ago, bytes, dateOf, grouped, num, pct } from "$lib/services/format";
   import type { Asset, Entry, GitHubInfo, Release } from "$lib/types";
   import Sheet from "$lib/components/ui/Sheet.svelte";
@@ -34,7 +34,7 @@
   const id = $derived(installed?.id ?? entry.key);
   const busy = $derived(jobs.running(id));
   const data = $derived(gh?.data ?? null);
-  const usable = $derived((data?.releases ?? []).filter((r) => r.assets.some(windowsAsset)).slice(0, 3));
+  const usable = $derived(releasesForCard((data?.releases ?? []).filter((r) => r.assets.some(windowsAsset)), system.vendor).slice(0, 3));
   const features = $derived(Object.entries(entry.pw?.features ?? {}).filter((x): x is [string, number] => typeof x[1] === "number"));
   const vendors = $derived(Object.entries(m?.byVendor ?? {}));
 
@@ -175,7 +175,7 @@
               app.openBuild(installed.id);
               open = false;
               onClose();
-            }}><Play class="size-3.5" />Open in Library</Button
+            }}><Play class="size-3.5" />Open in Play</Button
           >
         </div>
       {/if}
@@ -194,9 +194,9 @@
         <Empty title="Repository unavailable" body="GitHub answered {data.status}{data.message ? `: ${data.message}` : ''}. It is gone or private." tone="bad" />
       {:else}
         {#each usable as r, n (r.tag)}
-          {@const best = bestAsset(r.assets, system.vendor)}
+          {@const best = bestAsset(installed ? r.assets : r.assets.filter((a) => !updateOnly(a)), system.vendor)}
           <div class="panel overflow-hidden p-0!">
-            <div class="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
+            <div class="flex items-center gap-2 px-3.5 pt-2.5 pb-1">
               <p class="font-medium">{r.name || r.tag}</p>
               <span class="text-xs text-muted">{r.tag} · {dateOf(r.published)}</span>
               {#if n === 0}<Badge tone="ok">Newest</Badge>{/if}
@@ -206,13 +206,13 @@
                 <Button size="sm" variant="ghost" onclick={() => void app.run(() => api.openUrl(r.url ?? ""))}>Release page<ExternalLink class="size-3" /></Button>
               {/if}
             </div>
-            <div class="flex flex-col divide-y divide-line">
+            <div class="flex flex-col">
               {#each r.assets.filter(windowsAsset) as a (a.name)}
                 <div class="flex items-center gap-3 px-3.5 py-2">
                   <span class="min-w-0 flex-1 truncate text-[13px]">{a.name}</span>
                   {#if a === best}<Badge tone="ok">Suggested</Badge>{/if}
                   <span class="w-20 text-right text-xs text-muted tabular">{bytes(a.size)}</span>
-                  <Button size="sm" variant={a === best ? "primary" : "secondary"} disabled={busy} onclick={() => void install(r, a)}>
+                  <Button size="sm" variant={a === best ? "primary" : "secondary"} disabled={busy || (!installed && updateOnly(a))} title={!installed && updateOnly(a) ? "Only updates an install: install a FULL package first" : undefined} onclick={() => void install(r, a)}>
                     {installed ? (a.name.toLowerCase().includes("update") ? "Update" : "Install over") : "Install"}
                   </Button>
                 </div>

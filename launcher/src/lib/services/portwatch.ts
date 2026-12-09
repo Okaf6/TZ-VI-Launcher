@@ -96,6 +96,29 @@ export function windowsAsset(a: Asset): boolean {
   return !/(linux|proton|macos|darwin|steamdeck|\.appimage)/.test(n);
 }
 
+/** The card a release's tag is for ("amd", "arc", "linux"), "" for the NVIDIA or only line. LarpCity's
+ *  1.3.1 pre-releases give each card its own release (v1.3.1-amd-rc.3 beside v1.3.1-rc.3). */
+export function tagCard(tag: string): string {
+  const parts = tag.toLowerCase().split(/[^a-z0-9]+/);
+  if (parts.includes("amd")) return "amd";
+  if (parts.includes("arc") || parts.includes("intel")) return "arc";
+  if (parts.includes("linux") || parts.includes("proton")) return "linux";
+  return "";
+}
+
+/** Releases for this PC's card, where the repository splits its releases by card in the tag. */
+export function releasesForCard<R extends { tag: string }>(releases: R[], vendor: string): R[] {
+  const rest = releases.filter((r) => tagCard(r.tag) !== "linux");
+  const mine = vendor === "amd" ? "amd" : vendor === "intel" ? "arc" : vendor === "nvidia" ? "" : null;
+  if (mine === null || !rest.some((r) => tagCard(r.tag) !== "")) return rest;
+  return rest.filter((r) => tagCard(r.tag) === mine);
+}
+
+/** A package that only updates an install (LarpCity's -UPDATE.zip). */
+export function updateOnly(a: Asset): boolean {
+  return /(^|[^a-z])update([^a-z]|$)/.test(a.name.toLowerCase());
+}
+
 /** The file most people want: Windows, the full package, for this PC's card when there is a choice. */
 export function bestAsset(assets: Asset[], vendor: string): Asset | null {
   const win = assets.filter(windowsAsset);

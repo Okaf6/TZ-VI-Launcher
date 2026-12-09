@@ -9,11 +9,14 @@
   import SettingsTab from "$lib/components/library/SettingsTab.svelte";
   import ModsTab from "$lib/components/library/ModsTab.svelte";
   import ReadmeTab from "$lib/components/library/ReadmeTab.svelte";
-  import PortWatchRail from "$lib/components/library/PortWatchRail.svelte";
-  import PortWatchStrip from "$lib/components/library/PortWatchStrip.svelte";
-  import { portwatch } from "$lib/stores/portwatch.svelte";
+  import ControlsTab from "$lib/components/library/ControlsTab.svelte";
+  import { isLarp } from "$lib/services/builds";
 
-  let tab = $state("overview");
+  let tab = $state(app.takeBuildTab() ?? "overview");
+  // The quick-jump search can ask for a tab while this build's page is already open.
+  $effect(() => {
+    if (app.buildTab) tab = app.takeBuildTab() ?? tab;
+  });
   let list = $state<HTMLElement | null>(null);
   /** Where the underline sits: under the active tab, sliding when it changes. */
   let bar = $state({ left: 0, width: 0 });
@@ -25,9 +28,7 @@
   });
   let readme = $state<Readme | null>(null);
   const inst = $derived(app.selected);
-  /** The side column only when PortWatch has more to say than the strip shows. */
-  const pwEntry = $derived(inst ? portwatch.forInstall(inst.id, inst.repo) : null);
-  const rail = $derived(!!(pwEntry?.pw || pwEntry?.effort?.summary || pwEntry?.effort?.highlights?.length || pwEntry?.effort?.blockers?.length));
+  const larp = $derived(inst ? isLarp(inst) : false);
 
   $effect(() => {
     const id = inst?.id;
@@ -40,13 +41,12 @@
 
 {#if !inst}
   <div class="grid h-full place-items-center">
-    <Button variant="primary" onclick={() => app.open("library")}>Back to the Library</Button>
+    <Button variant="primary" onclick={() => app.open("library")}>Back to Play</Button>
   </div>
 {:else}
   {#key inst.id}
     <div class="h-full overflow-y-auto">
       <BuildHero {inst} />
-      <PortWatchStrip {inst} />
       <Tabs.Root bind:value={tab}>
         <Tabs.List bind:ref={list} class="sticky top-0 z-10 flex gap-7 border-b border-line bg-[var(--stage)] px-8">
           <span
@@ -60,16 +60,17 @@
           <Tabs.Trigger value="mods" class={trigger}>
             Mods{#if inst.mods.length}<span class="ml-1.5 rounded bg-white/8 px-1.5 text-[10px] text-muted">{inst.mods.length}</span>{/if}
           </Tabs.Trigger>
+          {#if larp}<Tabs.Trigger value="controls" class={trigger}>Controls</Tabs.Trigger>{/if}
           {#if readme}<Tabs.Trigger value="readme" class={trigger}>Read me</Tabs.Trigger>{/if}
         </Tabs.List>
-        <div class="grid gap-7 px-8 py-6 {rail ? 'grid-cols-[minmax(0,1fr)_340px] max-lg:grid-cols-1' : 'grid-cols-1'}">
+        <div class="px-8 py-6">
           <div class="min-w-0">
             <Tabs.Content value="overview" class="animate-page-in"><OverviewTab {inst} /></Tabs.Content>
             <Tabs.Content value="settings" class="animate-page-in"><SettingsTab {inst} /></Tabs.Content>
             <Tabs.Content value="mods" class="animate-page-in"><ModsTab {inst} /></Tabs.Content>
+            {#if larp}<Tabs.Content value="controls" class="animate-page-in"><ControlsTab {inst} /></Tabs.Content>{/if}
             {#if readme}<Tabs.Content value="readme" class="animate-page-in"><ReadmeTab {readme} id={inst.id} /></Tabs.Content>{/if}
           </div>
-          {#if rail}<PortWatchRail {inst} />{/if}
         </div>
       </Tabs.Root>
     </div>

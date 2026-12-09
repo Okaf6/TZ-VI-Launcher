@@ -2,6 +2,7 @@
   import { FolderOpen, Trash2, ArrowUpCircle, Plus } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
+  import { changes } from "$lib/stores/changes.svelte";
   import { jobs } from "$lib/stores/jobs.svelte";
   import { toasts } from "$lib/stores/toast.svelte";
   import { bytes, dateTimeOfEpoch } from "$lib/services/format";
@@ -12,6 +13,7 @@
   import Empty from "$lib/components/ui/Empty.svelte";
   import Confirm from "$lib/components/ui/Confirm.svelte";
   import ModSettings from "$lib/components/mods/ModSettings.svelte";
+  import ModProfilesBar from "$lib/components/library/ModProfilesBar.svelte";
 
   interface Props {
     inst: Install;
@@ -19,6 +21,8 @@
   let { inst }: Props = $props();
 
   let mods = $state<BuildMods | null>(null);
+  /** Bumped when a single file is switched, so the profile bar reads which one is active. */
+  let stamp = $state(0);
   let removing = $state<string | null>(null);
   let confirmOpen = $state(false);
   const running = $derived(app.running === inst.id);
@@ -31,12 +35,16 @@
   $effect(() => {
     void inst.id;
     void inst.mods.length;
+    void changes.mods;
     void load();
   });
 
   async function toggle(rel: string, on: boolean) {
     const m = await app.run(() => api.setModFile(inst.id, rel, on));
-    if (m) mods = m;
+    if (m) {
+      mods = m;
+      stamp++;
+    }
   }
 
   async function update(modId: string) {
@@ -82,6 +90,9 @@
   {:else if !mods.supports}
     <Empty title="This build has no mod support" body="Mods here follow the larp layout (a mods folder and data\shvi). This build is not one of those." />
   {:else}
+    {#if mods.files.length}
+      <ModProfilesBar {inst} {stamp} onFiles={(m) => (mods = m)} />
+    {/if}
     <section>
       <div class="mb-1 flex items-center gap-2">
         <h3 class="flex-1 eyebrow">Installed by the launcher</h3>

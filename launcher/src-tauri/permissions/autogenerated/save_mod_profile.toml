@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-mod-profile"
+description = "Enables the save_mod_profile command without any pre-configured scope."
+commands.allow = ["save_mod_profile"]
+
+[[permission]]
+identifier = "deny-save-mod-profile"
+description = "Denies the save_mod_profile command without any pre-configured scope."
+commands.deny = ["save_mod_profile"]

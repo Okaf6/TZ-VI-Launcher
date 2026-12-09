@@ -17,12 +17,29 @@
   import SystemPage from "./pages/SystemPage.svelte";
   import PortWatchPage from "./pages/PortWatchPage.svelte";
   import SettingsPage from "./pages/SettingsPage.svelte";
+  import AboutPage from "./pages/AboutPage.svelte";
+  import CrashPage from "./pages/CrashPage.svelte";
+  import WhatsNew from "$lib/components/WhatsNew.svelte";
+  import QuickJump from "$lib/components/QuickJump.svelte";
+  import DiskPage from "./pages/DiskPage.svelte";
   import { startSpotlight } from "$lib/services/spotlight";
 
   onMount(() => {
     void app.init();
     void system.load().catch(() => undefined);
-    return startSpotlight();
+    // Ctrl+K anywhere opens the quick-jump search (and closes it again).
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k" && app.ready) {
+        e.preventDefault();
+        app.searchOpen = !app.searchOpen;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    const stop = startSpotlight();
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      stop();
+    };
   });
 
   const title = $derived(app.running ? `TZ-VI Launcher · playing ${app.installs.find((i) => i.id === app.running)?.name ?? ""}` : "TZ-VI Launcher");
@@ -63,6 +80,9 @@
             {:else if app.route === "console"}<ConsolePage />
             {:else if app.route === "system"}<SystemPage />
             {:else if app.route === "portwatch"}<PortWatchPage />
+            {:else if app.route === "about"}<AboutPage />
+            {:else if app.route === "crash"}<CrashPage />
+            {:else if app.route === "disk"}<DiskPage />
             {:else}<SettingsPage />{/if}
             </div>
           {/key}
@@ -71,4 +91,5 @@
     {/if}
   </div>
   <Toaster />
+  {#if app.ready}<WhatsNew /><QuickJump />{/if}
 </Tooltip.Provider>

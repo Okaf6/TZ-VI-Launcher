@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { RefreshCw, Keyboard } from "@lucide/svelte";
+  import { RefreshCw, Keyboard, Puzzle } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
+  import { changes } from "$lib/stores/changes.svelte";
   import { jobs } from "$lib/stores/jobs.svelte";
   import { toasts } from "$lib/stores/toast.svelte";
   import { bytes } from "$lib/services/format";
@@ -26,6 +27,7 @@
   }
 
   $effect(() => {
+    void changes.mods;
     void load();
     // A finished mod job changes what is installed and the tool's version.
     return jobs.onFinish((e) => {
@@ -74,7 +76,7 @@
 <div class="page-glow flex h-full flex-col">
   <div class="flex items-end gap-4 px-8 pt-8 pb-5">
     <div class="flex-1">
-      <h1 class="page-title">Mods</h1>
+      <h1 class="page-title flex items-center gap-3"><span class="icon-well"><Puzzle /></span>Mods</h1>
       <p class="mt-1 max-w-2xl text-muted">
         The mods on PortWatch's Mods page. The ones the launcher can install come from their own releases, checked against the published checksum, into one build at a time.
       </p>
@@ -84,7 +86,7 @@
 
   <div class="min-h-0 flex-1 overflow-y-auto px-8 pb-8">
     {#if builds.length}
-      <section class="panel stripe mb-6 p-4 pl-5" style="--tone: var(--accent)">
+      <section class="panel mb-6 p-4">
         <p class="font-medium">Drop your own mods in</p>
         <p class="mt-1 text-xs text-muted">.asi and .dll files in the mods folder, and Script Hook scripts in the scripts folder. The build's Mods tab lists them with an on/off switch.</p>
         <div class="mt-3 flex flex-wrap gap-2">

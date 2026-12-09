@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-controls-save"
+description = "Enables the controls_save command without any pre-configured scope."
+commands.allow = ["controls_save"]
+
+[[permission]]
+identifier = "deny-controls-save"
+description = "Denies the controls_save command without any pre-configured scope."
+commands.deny = ["controls_save"]

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { RefreshCw, ExternalLink } from "@lucide/svelte";
+  import { RefreshCw, ExternalLink, Radar, Users, Files } from "@lucide/svelte";
   import { app } from "$lib/stores/app.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
   import { api } from "$lib/api/commands";
@@ -32,7 +32,7 @@
 <div class="page-glow h-full overflow-y-auto px-8 pt-8 pb-10">
   <div class="mb-6 flex items-end gap-4">
     <div class="flex-1">
-      <h1 class="page-title">PortWatch</h1>
+      <h1 class="page-title flex items-center gap-3"><span class="icon-well"><Radar /></span>PortWatch</h1>
       <p class="mt-1 text-muted">
         What players report: score, frame rate, how often it works, crashes.
         {#if portwatch.data}<span class="text-faint">Updated {ago(portwatch.data.age)}.</span>{/if}
@@ -57,15 +57,21 @@
   {:else}
     {#if totals}
       <section class="mb-8 grid grid-cols-2 gap-3">
-        <div class="panel rise p-5">
-          <p class="eyebrow">Testers</p>
-          <p class="mt-2 num text-4xl leading-none">{totals.testers}</p>
-          <p class="mt-1 text-xs text-muted">People who sent a report</p>
+        <div class="panel rise flex items-center gap-4 p-5">
+          <span class="icon-well"><Users /></span>
+          <div>
+            <p class="eyebrow">Testers</p>
+            <p class="mt-1 num text-4xl leading-none">{totals.testers}</p>
+            <p class="mt-1 text-xs text-muted">People who sent a report</p>
+          </div>
         </div>
-        <div class="panel rise p-5">
-          <p class="eyebrow">Reports</p>
-          <p class="mt-2 num text-4xl leading-none">{totals.reports}</p>
-          <p class="mt-1 text-xs text-muted">Across every build on the list</p>
+        <div class="panel rise flex items-center gap-4 p-5" style="--i: 1">
+          <span class="icon-well"><Files /></span>
+          <div>
+            <p class="eyebrow">Reports</p>
+            <p class="mt-1 num text-4xl leading-none">{totals.reports}</p>
+            <p class="mt-1 text-xs text-muted">Across every build on the list</p>
+          </div>
         </div>
       </section>
     {/if}
@@ -76,15 +82,15 @@
         {@const m = modeOf(e.pw, portwatch.rt)}
         {@const score = scoreOf(m)}
         {@const installed = app.installs.some((b) => b.id === e.key || b.repo.toLowerCase() === (e.repo ?? "").toLowerCase())}
-        <button type="button" style="--i: {i + 2}; {installed ? '--tone: var(--accent)' : ''}" class="panel lift rise flex flex-col gap-3 p-4 text-left hover:border-line-strong {installed ? 'stripe pl-5' : ''}" onclick={() => open(e.key)}>
+        <button type="button" style="--i: {i + 2}" class="group panel lift rise flex flex-col gap-3 p-4 text-left hover:border-line-strong" onclick={() => open(e.key)}>
           <div class="flex items-center gap-3">
-            <Cover name={e.name} art={installArt(e.key, e.repo ?? "")} class="size-11 rounded-lg ring-1 ring-white/10" />
+            <Cover name={e.name} art={installArt(e.key, e.repo ?? "")} class="size-11 rounded-lg ring-1 ring-white/10 transition-transform duration-300 group-hover:scale-105" />
             <div class="min-w-0 flex-1">
               <p class="truncate font-display text-[17px] leading-tight font-bold tracking-wide uppercase">{e.name}</p>
               <p class="truncate text-xs text-faint">#{i + 1}{installed ? " · installed" : ""}</p>
             </div>
             {#if score !== null}
-              <span class="num text-[28px] leading-none" style:color={scoreColor(score)}>{Math.round(score)}</span>
+              <span class="num grid size-12 place-items-center rounded-xl text-[22px]" style:color={scoreColor(score)} style:background="color-mix(in oklab, {scoreColor(score)} 14%, transparent)">{Math.round(score)}</span>
             {/if}
           </div>
           <div class="grid grid-cols-3 gap-2 text-xs">

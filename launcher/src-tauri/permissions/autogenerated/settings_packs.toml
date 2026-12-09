@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-settings-packs"
+description = "Enables the settings_packs command without any pre-configured scope."
+commands.allow = ["settings_packs"]
+
+[[permission]]
+identifier = "deny-settings-packs"
+description = "Denies the settings_packs command without any pre-configured scope."
+commands.deny = ["settings_packs"]

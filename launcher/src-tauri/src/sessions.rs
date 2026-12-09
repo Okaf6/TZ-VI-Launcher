@@ -21,6 +21,22 @@ pub struct FpsStats {
     /// title, read once a second). See `fps.rs`.
     #[serde(default)]
     pub from: String,
+    /// The slowest reading.
+    #[serde(default)]
+    pub min: Option<f64>,
+    /// Share (0..1) of readings under 30 fps, the console's rate.
+    #[serde(default)]
+    pub under30: Option<f64>,
+    /// Average draws a frame, where the build logs them.
+    #[serde(default)]
+    pub draws: Option<f64>,
+    /// Average 99th percentile frame time (ms), where the build logs it.
+    #[serde(default)]
+    pub p99_ms: Option<f64>,
+    /// The frame rate over the session: [seconds since 1970, fps], at most 240 points (each
+    /// the average of the readings in its stretch of time). Empty for older sessions.
+    #[serde(default)]
+    pub timeline: Vec<[f64; 2]>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
@@ -177,6 +193,19 @@ pub fn errors_in(logs: &[std::path::PathBuf]) -> Vec<String> {
 #[tauri::command]
 pub fn sessions() -> Vec<Session> {
     all()
+}
+
+/// Forgets one session (the build and start time name it). The build's own logs stay.
+#[tauri::command]
+pub fn delete_session(build: String, started: u64) -> Result<(), String> {
+    let mut list = all();
+    let before = list.len();
+    list.retain(|s| !(s.build == build && s.started == started));
+    if list.len() == before {
+        return Err("That session is no longer in the list.".into());
+    }
+    let bytes = serde_json::to_vec(&list).map_err(|e| e.to_string())?;
+    std::fs::write(path(), bytes).map_err(|e| format!("Couldn't save the sessions: {e}"))
 }
 
 #[tauri::command]

@@ -6,13 +6,19 @@
 
 mod images;
 mod install;
+mod controls;
+mod crash;
+mod disk;
 mod look;
 mod mods;
 mod net;
+mod notes;
 mod options;
 mod play;
+mod profiles;
 mod fps;
 mod saves;
+mod shaders;
 mod sessions;
 mod system;
 mod update;
@@ -71,6 +77,8 @@ pub fn run() {
         .manage(install::Jobs::default())
         .setup(|app| {
             look::apply(app);
+            // A run without mods the launcher did not see end: its mods go back.
+            std::thread::spawn(mods::restore_all_paused);
             Ok(())
         })
         // The window starts hidden and shows once the page has painted, so it never flashes
@@ -96,6 +104,12 @@ pub fn run() {
             play::launcher_status,
             play::choose_game,
             play::set_choices,
+            profiles::settings_packs,
+            profiles::save_settings_pack,
+            profiles::delete_settings_pack,
+            profiles::load_settings_pack,
+            profiles::export_settings_pack,
+            profiles::import_settings_pack,
             play::play,
             play::stop,
             play::run_script,
@@ -107,6 +121,8 @@ pub fn run() {
             images::build_image,
             saves::saves_list,
             saves::save_apply,
+            saves::save_keep,
+            saves::save_forget,
             saves::choose_save_dir,
             saves::reset_save_dir,
             saves::open_saves,
@@ -131,7 +147,32 @@ pub fn run() {
             mods::save_mod_setting,
             sessions::sessions,
             sessions::clear_sessions,
+            sessions::delete_session,
+            disk::disk_usage,
+            disk::disk_clean,
             updates::build_updates,
+            mods::mod_profiles,
+            mods::save_mod_profile,
+            mods::apply_mod_profile,
+            mods::delete_mod_profile,
+            mods::set_all_mods,
+            controls::controls_get,
+            controls::controls_save,
+            controls::controls_preset,
+            crash::crash_report,
+            saves::save_rename,
+            saves::save_export,
+            saves::save_import_zip,
+            saves::save_import_dir,
+            saves::save_sources,
+            saves::save_import_source,
+            saves::save_picture,
+            shaders::shader_status,
+            shaders::shader_prepare,
+            shaders::shader_clear,
+            notes::notes_pending,
+            notes::notes_seen,
+            notes::release_notes,
         ])
         .run(tauri::generate_context!())
         .expect("the launcher window could not start");

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notes-pending"
+description = "Enables the notes_pending command without any pre-configured scope."
+commands.allow = ["notes_pending"]
+
+[[permission]]
+identifier = "deny-notes-pending"
+description = "Denies the notes_pending command without any pre-configured scope."
+commands.deny = ["notes_pending"]

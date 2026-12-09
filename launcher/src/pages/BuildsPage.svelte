@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Search, RefreshCw, ArrowUpCircle } from "@lucide/svelte";
+  import { Search, RefreshCw, ArrowUpCircle, LayoutList } from "@lucide/svelte";
   import { app } from "$lib/stores/app.svelte";
   import { jobs } from "$lib/stores/jobs.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
@@ -53,7 +53,7 @@
 <div class="page-glow flex h-full flex-col">
   <div class="flex items-end gap-4 px-8 pt-8 pb-5">
     <div class="flex-1">
-      <h1 class="page-title">Builds</h1>
+      <h1 class="page-title flex items-center gap-3"><span class="icon-well"><LayoutList /></span>Builds</h1>
       <p class="mt-1 text-muted">
         Every build PortWatch tracks, ranked by players' reports.
         {#if portwatch.data}<span class="text-faint">Updated {ago(portwatch.data.age)}.</span>{/if}
@@ -110,7 +110,7 @@
               <td class="num border-b border-line py-2.5 pr-3 pl-4 text-[18px] transition-colors duration-200 group-hover:bg-white/4 {n === 0 ? 'text-accent-strong' : n < 3 ? 'text-fg' : 'text-faint'}">{n + 1}</td>
               <td class="border-b border-line py-2.5 pr-3 transition-colors duration-200 group-hover:bg-white/4">
                 <div class="flex items-center gap-3">
-                  <Cover name={e.name} art={imageKey(e.repo, e.effort)} class="size-9 shrink-0 rounded-lg ring-1 ring-white/10" />
+                  <Cover name={e.name} art={imageKey(e.repo, e.effort)} class="size-9 shrink-0 rounded-lg ring-1 ring-white/10 transition-transform duration-300 group-hover:scale-105" />
                   <div class="min-w-0">
                     <p class="truncate font-display text-[17px] leading-tight font-bold tracking-wide uppercase">{e.name}</p>
                     <p class="truncate text-xs text-faint">{e.repo ?? "no public source"}</p>

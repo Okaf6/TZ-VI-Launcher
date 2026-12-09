@@ -60,11 +60,15 @@ pub struct SaveInfo {
     size: u64,
     /// Seconds since 1970, for backups.
     at: u64,
+    /// The picture the player gave a kept save, as a data: URL.
+    picture: Option<String>,
 }
 
 #[derive(Serialize)]
 pub struct SavesView {
     builtin: Vec<SaveInfo>,
+    /// Saves the player kept from a build, listed on the Saves page.
+    kept: Vec<SaveInfo>,
     backups: Vec<SaveInfo>,
     /// The folder saves go to for the asked build (or the custom one).
     target: String,
@@ -153,7 +157,7 @@ fn pack_info(p: &Pack) -> SaveInfo {
         }
     }
     slots.sort_by_key(slot_rank);
-    SaveInfo { id: p.id.into(), name: p.name.into(), about: p.about.into(), kind: if full { "full" } else { "slots" }, slots, size, at: 0 }
+    SaveInfo { id: p.id.into(), name: p.name.into(), about: p.about.into(), kind: if full { "full" } else { "slots" }, slots, size, at: 0, picture: None }
 }
 
 // ---------------------------------------------------------------- where saves live
@@ -203,6 +207,11 @@ fn storage_dir(saves: &Path) -> PathBuf {
 
 fn backups_dir() -> PathBuf {
     crate::root().join("save-backups")
+}
+
+/// Saves the player asked to keep, so they show on the Saves page and can be used again.
+fn kept_dir() -> PathBuf {
+    crate::root().join("kept-saves")
 }
 
 fn is_link(p: &Path) -> bool {
@@ -335,66 +344,94 @@ fn link_all() -> Result<(), String> {
 
 // ---------------------------------------------------------------- commands
 
-fn view(build: Option<&str>) -> SavesView {
-    let builtin = baked::PACKS.iter().map(pack_info).collect();
-    let mut backups: Vec<SaveInfo> = std::fs::read_dir(backups_dir())
+/// A folder name that stays inside its parent: no slashes, no leading dot.
+fn plain_folder(name: &str) -> Result<&str, String> {
+    if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+        return Err("No such save".into());
+    }
+    Ok(name)
+}
+
+/// Backups and kept saves, newest first. `name.txt` is the name the player gave; backups use `from.txt`.
+fn read_stored(root: &Path, prefix: &str) -> Vec<SaveInfo> {
+    let mut out: Vec<SaveInfo> = std::fs::read_dir(root)
         .map(|d| d.flatten().collect::<Vec<_>>())
         .unwrap_or_default()
         .into_iter()
         .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let at: u64 = name.split('-').next()?.parse().ok()?;
+            let folder = e.file_name().to_string_lossy().into_owned();
+            let at: u64 = folder.split('-').next()?.parse().ok()?;
+            let named = std::fs::read_to_string(e.path().join("name.txt")).unwrap_or_default();
             let from = std::fs::read_to_string(e.path().join("from.txt")).unwrap_or_default();
+            let name = if named.trim().is_empty() { from } else { named.trim().to_string() };
             let slots = slots_in(&e.path().join("slots"));
-            Some(SaveInfo { id: format!("backup:{name}"), name: from, about: String::new(), kind: "full", slots, size: dir_size(&e.path()), at })
+            Some(SaveInfo { id: format!("{prefix}:{folder}"), name, about: String::new(), kind: "full", slots, size: dir_size(&e.path()), at, picture: if prefix == "kept" { picture_of(&e.path()) } else { None } })
         })
         .collect();
-    backups.sort_by(|a, b| b.at.cmp(&a.at));
+    out.sort_by(|a, b| b.at.cmp(&a.at));
+    out
+}
+
+fn view(build: Option<&str>) -> SavesView {
+    let builtin = baked::PACKS.iter().map(pack_info).collect();
     let target = target_saves(build).ok();
     SavesView {
         builtin,
-        backups,
+        kept: read_stored(&kept_dir(), "kept"),
+        backups: read_stored(&backups_dir(), "backup"),
         current: target.as_deref().map(|t| slots_in(&user_dir(t))).unwrap_or_default(),
         target: target.map(|t| t.display().to_string()).unwrap_or_default(),
         custom: custom().map(|c| c.display().to_string()).unwrap_or_default(),
     }
 }
 
-#[tauri::command]
-pub async fn saves_list(build: Option<String>) -> SavesView {
-    tauri::async_runtime::spawn_blocking(move || view(build.as_deref())).await.unwrap_or(SavesView {
-        builtin: Vec::new(),
-        backups: Vec::new(),
-        target: String::new(),
-        custom: String::new(),
-        current: Vec::new(),
-    })
+fn empty_view() -> SavesView {
+    SavesView { builtin: Vec::new(), kept: Vec::new(), backups: Vec::new(), target: String::new(), custom: String::new(), current: Vec::new() }
 }
 
-/// Puts a save in place: a built-in one (`id`) or a backup (`backup:<folder>`).
 #[tauri::command]
-pub fn save_apply(state: tauri::State<AppState>, save: String, build: Option<String>) -> Result<SavesView, String> {
-    if let Some(running) = play::running_id(&state) {
-        if custom().is_some() || build.as_deref() == Some(running.as_str()) {
+pub async fn saves_list(build: Option<String>) -> SavesView {
+    tauri::async_runtime::spawn_blocking(move || view(build.as_deref())).await.unwrap_or_else(|_| empty_view())
+}
+
+/// A kept save or a backup: the folder under its root, or `None` for a built-in id.
+fn stored_dir(save: &str) -> Result<Option<PathBuf>, String> {
+    let (folder, root) = if let Some(n) = save.strip_prefix("backup:") {
+        (n, backups_dir())
+    } else if let Some(n) = save.strip_prefix("kept:") {
+        (n, kept_dir())
+    } else {
+        return Ok(None);
+    };
+    let dir = root.join(plain_folder(folder)?);
+    if !dir.join("slots").is_dir() {
+        return Err("No such save".into());
+    }
+    Ok(Some(dir))
+}
+
+fn stopped(state: &tauri::State<AppState>, build: Option<&str>) -> Result<(), String> {
+    if let Some(running) = play::running_id(state) {
+        if custom().is_some() || build == Some(running.as_str()) {
             return Err(format!("{running} is running. Stop it first: the game would overwrite the save."));
         }
     }
+    Ok(())
+}
+
+/// Puts a save in place: a built-in one (`id`), one the player kept (`kept:<folder>`), or a backup (`backup:<folder>`).
+#[tauri::command]
+pub fn save_apply(state: tauri::State<AppState>, save: String, build: Option<String>) -> Result<SavesView, String> {
+    stopped(&state, build.as_deref())?;
     let saves = target_saves(build.as_deref())?;
     let user = user_dir(&saves);
     let from = build.clone().filter(|_| custom().is_none()).unwrap_or_else(|| "shared folder".into());
 
-    if let Some(name) = save.strip_prefix("backup:") {
-        if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
-            return Err("No such backup".into());
-        }
-        let src = backups_dir().join(name).join("slots");
-        if !src.is_dir() {
-            return Err("No such backup".into());
-        }
+    if let Some(root) = stored_dir(&save)? {
         backup(&saves, &user, &from)?;
         clear_slots(&user, true)?;
-        copy_dir(&src, &user)?;
-        let stored = backups_dir().join(name).join("storage");
+        copy_dir(&root.join("slots"), &user)?;
+        let stored = root.join("storage");
         if stored.is_dir() {
             restore_storage(&stored, &storage_dir(&saves))?;
         }
@@ -416,6 +453,46 @@ pub fn save_apply(state: tauri::State<AppState>, save: String, build: Option<Str
         if full {
             write_storage(pack, &saves)?;
         }
+    }
+    Ok(view(build.as_deref()))
+}
+
+/// Copies the save that is in the build now into the launcher, so it shows on the Saves page.
+#[tauri::command]
+pub fn save_keep(state: tauri::State<AppState>, name: String, build: Option<String>) -> Result<SavesView, String> {
+    stopped(&state, build.as_deref())?;
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 40 {
+        return Err("Give the save a name, up to 40 characters.".into());
+    }
+    if !name.chars().all(|c| c.is_ascii_alphanumeric() || " ._-".contains(c)) {
+        return Err("A save name uses letters, digits, spaces, . _ and -.".into());
+    }
+    let saves = target_saves(build.as_deref())?;
+    let user = user_dir(&saves);
+    if !has_slots(&user) {
+        return Err("There is no save to keep yet. Play first, or use one below.".into());
+    }
+    let slug: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '-' }).take(32).collect();
+    let dir = kept_dir().join(format!("{}-{slug}", install::now()));
+    backup_into(&user, &dir.join("slots"))?;
+    let storage = storage_dir(&saves);
+    if has_files(&storage) {
+        backup_into(&storage, &dir.join("storage"))?;
+    }
+    std::fs::write(dir.join("name.txt"), name).map_err(|e| e.to_string())?;
+    Ok(view(build.as_deref()))
+}
+
+/// Removes a save the player kept. Built-in saves and backups stay.
+#[tauri::command]
+pub fn save_forget(save: String, build: Option<String>) -> Result<SavesView, String> {
+    let Some(folder) = save.strip_prefix("kept:") else {
+        return Err("No such save".into());
+    };
+    let dir = kept_dir().join(plain_folder(folder)?);
+    if dir.is_dir() {
+        std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
     }
     Ok(view(build.as_deref()))
 }
@@ -507,22 +584,403 @@ pub async fn reset_save_dir(state: tauri::State<'_, AppState>, build: Option<Str
     Ok(view(build.as_deref()))
 }
 
-/// Opens the save folder for a build (or the shared one), or the backups (`backups`).
+fn reveal_dir(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    Command::new("explorer").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Selects a file in Explorer, so a saved setup can be opened from Settings or Saves.
+fn reveal_file(file: &Path) -> Result<(), String> {
+    if !file.is_file() {
+        return Err("No such save".into());
+    }
+    Command::new("explorer").arg(format!("/select,{}", file.display())).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Opens a save folder, a kept save (`kept:<folder>`), a setup file (`setup:<name>`), or the backups (`backups`).
 #[tauri::command]
 pub fn open_saves(_app: AppHandle, build: Option<String>, what: Option<String>) -> Result<(), String> {
-    let dir = if what.as_deref() == Some("backups") {
-        backups_dir()
-    } else {
-        let saves = target_saves(build.as_deref())?;
-        let user = user_dir(&saves);
-        if user.is_dir() {
-            user
-        } else {
-            saves
+    let what = what.unwrap_or_default();
+    if what == "backups" {
+        return reveal_dir(&backups_dir());
+    }
+    if let Some(folder) = what.strip_prefix("kept:").or_else(|| what.strip_prefix("backup:")) {
+        let root = if what.starts_with("backup:") { backups_dir() } else { kept_dir() };
+        let dir = root.join(plain_folder(folder)?);
+        if !dir.is_dir() {
+            return Err("No such save".into());
         }
+        return reveal_dir(&dir);
+    }
+    if let Some(name) = what.strip_prefix("setup:") {
+        return reveal_file(&crate::profiles::path_of(name)?);
+    }
+    let saves = target_saves(build.as_deref())?;
+    let user = user_dir(&saves);
+    reveal_dir(if user.is_dir() { &user } else { &saves })
+}
+
+// ---------------------------------------------------------------- rename, export, import, pictures
+
+fn tar_exe() -> PathBuf {
+    let windows = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    windows.join("System32").join("tar.exe")
+}
+
+fn run_tar(args: &[&std::ffi::OsStr]) -> Result<(), String> {
+    let out = Command::new(tar_exe())
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("tar.exe could not start: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+    }
+    Ok(())
+}
+
+fn check_name(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 40 {
+        return Err("Give the save a name, up to 40 characters.".into());
+    }
+    if !name.chars().all(|c| c.is_ascii_alphanumeric() || " ._-()".contains(c)) {
+        return Err("A save name uses letters, digits, spaces, . _ - and ( ).".into());
+    }
+    Ok(name.to_owned())
+}
+
+fn slug_of(name: &str) -> String {
+    name.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '-' }).take(32).collect()
+}
+
+/// A new kept save from a folder of slots (and the profile `storage` folder, if there is one).
+fn keep_from(slots: &Path, storage: Option<&Path>, name: &str) -> Result<(), String> {
+    let dir = kept_dir().join(format!("{}-{}", install::now(), slug_of(name)));
+    let result = (|| {
+        std::fs::create_dir_all(dir.join("slots")).map_err(|e| e.to_string())?;
+        for e in std::fs::read_dir(slots).map_err(|e| e.to_string())?.flatten() {
+            if slot_ok(&e.file_name().to_string_lossy()) && e.path().is_dir() {
+                copy_dir(&e.path(), &dir.join("slots").join(e.file_name()))?;
+            }
+        }
+        if let Some(s) = storage.filter(|s| has_files(s)) {
+            copy_dir(s, &dir.join("storage"))?;
+        }
+        std::fs::write(dir.join("name.txt"), name).map_err(|e| e.to_string())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    result
+}
+
+/// Gives a kept save a new name.
+#[tauri::command]
+pub fn save_rename(save: String, name: String, build: Option<String>) -> Result<SavesView, String> {
+    let Some(folder) = save.strip_prefix("kept:") else {
+        return Err("Only saves you kept can be renamed.".into());
     };
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Command::new("explorer").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+    let name = check_name(&name)?;
+    let dir = kept_dir().join(plain_folder(folder)?);
+    if !dir.join("slots").is_dir() {
+        return Err("No such save".into());
+    }
+    std::fs::write(dir.join("name.txt"), name).map_err(|e| e.to_string())?;
+    Ok(view(build.as_deref()))
+}
+
+/// Writes a save to a zip the player picks: a kept save or backup (`kept:`/`backup:`), or the
+/// save in the build now (`current`). The zip holds `slots\`, `storage\` and `name.txt`.
+#[tauri::command]
+pub async fn save_export(save: String, build: Option<String>) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let staging = std::env::temp_dir().join(format!("tzvi-save-export-{}", install::now()));
+        let (dir, name) = if save == "current" {
+            let saves = target_saves(build.as_deref())?;
+            let user = user_dir(&saves);
+            if !has_slots(&user) {
+                return Err("There is no save in this build yet.".to_owned());
+            }
+            copy_dir(&user, &staging.join("slots"))?;
+            let storage = storage_dir(&saves);
+            if has_files(&storage) {
+                copy_dir(&storage, &staging.join("storage"))?;
+            }
+            let name = format!("{} save", build.clone().unwrap_or_else(|| "Shared".into()));
+            std::fs::write(staging.join("name.txt"), &name).map_err(|e| e.to_string())?;
+            (staging.clone(), name)
+        } else {
+            let dir = stored_dir(&save)?.ok_or("Built-in saves are part of the launcher.")?;
+            let name = std::fs::read_to_string(dir.join("name.txt")).or_else(|_| std::fs::read_to_string(dir.join("from.txt"))).unwrap_or_default();
+            (dir, if name.trim().is_empty() { "save".to_owned() } else { name.trim().to_owned() })
+        };
+        let picked = rfd::FileDialog::new().set_title("Export the save").set_file_name(format!("{}.zip", slug_of(&name))).add_filter("Zip", &["zip"]).save_file();
+        let Some(mut out) = picked else {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Ok(false);
+        };
+        if out.extension().is_none_or(|e| !e.eq_ignore_ascii_case("zip")) {
+            out.set_extension("zip");
+        }
+        let _ = std::fs::remove_file(&out);
+        let mut parts: Vec<std::ffi::OsString> = vec!["-a".into(), "-c".into(), "-f".into(), out.clone().into_os_string(), "-C".into(), dir.clone().into_os_string()];
+        for p in ["slots", "storage", "name.txt", "picture.png", "picture.jpg"] {
+            if dir.join(p).exists() {
+                parts.push(p.into());
+            }
+        }
+        let args: Vec<&std::ffi::OsStr> = parts.iter().map(|s| s.as_os_str()).collect();
+        let result = run_tar(&args).map_err(|e| format!("Could not write the zip: {e}"));
+        let _ = std::fs::remove_dir_all(&staging);
+        result.map(|_| true)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The folder in `dir` (or below, up to six levels) that holds slot folders.
+fn find_slots(dir: &Path, depth: u32) -> Option<PathBuf> {
+    if has_slots(dir) {
+        return Some(dir.to_path_buf());
+    }
+    if depth == 0 {
+        return None;
+    }
+    std::fs::read_dir(dir).ok()?.flatten().filter(|e| e.path().is_dir()).find_map(|e| find_slots(&e.path(), depth - 1))
+}
+
+/// The profile folder that goes with a slots folder: `storage` beside it in a launcher zip, or
+/// the game's `7952987A\storage` above `saves\<device>\<user>`.
+fn storage_for(slots: &Path) -> Option<PathBuf> {
+    let beside = slots.parent()?.join("storage");
+    if beside.is_dir() && slots.file_name().is_some_and(|n| n == "slots") {
+        return Some(beside);
+    }
+    let title = slots.parent()?.parent()?.parent()?;
+    let storage = title.join("storage");
+    storage.is_dir().then_some(storage)
+}
+
+fn import_folder(root: &Path, fallback: &str) -> Result<(), String> {
+    let slots = find_slots(root, 6).ok_or("No game save in there: no Player~ or SARC folders were found.")?;
+    let named = std::fs::read_to_string(slots.parent().map(|p| p.join("name.txt")).unwrap_or_default()).unwrap_or_default();
+    let name = check_name(&named).unwrap_or_else(|_| check_name(fallback).unwrap_or_else(|_| "Imported save".into()));
+    keep_from(&slots, storage_for(&slots).as_deref(), &name)?;
+    let pic = slots.parent().map(|p| p.to_path_buf());
+    if let (Some(p), Some(dir)) = (pic, newest_kept()) {
+        for ext in ["png", "jpg"] {
+            let from = p.join(format!("picture.{ext}"));
+            if from.is_file() {
+                let _ = std::fs::copy(&from, dir.join(format!("picture.{ext}")));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn newest_kept() -> Option<PathBuf> {
+    std::fs::read_dir(kept_dir()).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).max_by_key(|p| p.file_name().and_then(|n| n.to_str()).and_then(|n| n.split('-').next()).and_then(|t| t.parse::<u64>().ok()).unwrap_or(0))
+}
+
+/// Imports a save zip (exported here, or the game's own `saves` folder zipped) as a kept save.
+#[tauri::command]
+pub async fn save_import_zip(build: Option<String>) -> Result<SavesView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(zip) = rfd::FileDialog::new().set_title("Import a save").add_filter("Zip", &["zip"]).pick_file() else {
+            return Ok(view(build.as_deref()));
+        };
+        let tmp = std::env::temp_dir().join(format!("tzvi-save-import-{}", install::now()));
+        std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+        let result = run_tar(&["-xf".as_ref(), zip.as_os_str(), "-C".as_ref(), tmp.as_os_str()]).map_err(|e| format!("Could not open the zip: {e}")).and_then(|_| {
+            let stem = zip.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            import_folder(&tmp, &stem)
+        });
+        let _ = std::fs::remove_dir_all(&tmp);
+        result.map(|_| view(build.as_deref()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Imports a save from a folder the player picks (another launcher's or a build's `saves`).
+#[tauri::command]
+pub async fn save_import_dir(build: Option<String>) -> Result<SavesView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(dir) = rfd::FileDialog::new().set_title("A folder with a game save").pick_folder() else {
+            return Ok(view(build.as_deref()));
+        };
+        let name = dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        import_folder(&dir, &format!("From {name}"))?;
+        Ok(view(build.as_deref()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+pub struct SaveSource {
+    /// The user folder holding the slots.
+    path: String,
+    /// The program folder it was found under ("TZ-VI", "VIctory Launcher", …).
+    label: String,
+    slots: Vec<Slot>,
+    /// Seconds since 1970 of the newest slot change.
+    at: u64,
+}
+
+const SKIP: &[&str] = &["microsoft", "packages", "temp", "google", "mozilla", "nvidia", "nvidia corporation", "amd", "intel", "steam", "discord", "programs", "pip", "npm-cache", "comms", "d3dscache", "crashdumps", "connecteddevicesplatform", "tzvi-launcher", "claude", "anthropic"];
+
+fn newest_mtime(dir: &Path, depth: u32) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    rd.flatten()
+        .map(|e| {
+            let own = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+            if depth > 0 && e.path().is_dir() { own.max(newest_mtime(&e.path(), depth - 1)) } else { own }
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Game saves other launchers and builds keep under `%LOCALAPPDATA%` and `%APPDATA%`: any
+/// `7952987A\saves\<device>\<user>` with slots, up to four folders down. The launcher's own
+/// builds are left out.
+fn scan_sources() -> Vec<SaveSource> {
+    let mut out = Vec::new();
+    let mut budget = 6000u32;
+    fn walk(dir: &Path, depth: u32, label: &str, budget: &mut u32, out: &mut Vec<SaveSource>) {
+        if *budget == 0 {
+            return;
+        }
+        *budget -= 1;
+        let saves = dir.join(TITLE).join("saves");
+        if saves.is_dir() {
+            if let Ok(devices) = std::fs::read_dir(&saves) {
+                for dev in devices.flatten().filter(|e| e.path().is_dir()) {
+                    for user in std::fs::read_dir(dev.path()).map(|d| d.flatten().collect::<Vec<_>>()).unwrap_or_default() {
+                        let p = user.path();
+                        if has_slots(&p) {
+                            out.push(SaveSource { path: p.display().to_string(), label: label.to_owned(), slots: slots_in(&p), at: newest_mtime(&p, 3) });
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if depth == 0 {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let Ok(t) = e.file_type() else { continue };
+            if !t.is_dir() || t.is_symlink() {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+            if name.starts_with('.') || ["node_modules", "cache", "shadercache", "target", "logs"].contains(&name.as_str()) {
+                continue;
+            }
+            walk(&e.path(), depth - 1, label, budget, out);
+        }
+    }
+    for var in ["LOCALAPPDATA", "APPDATA"] {
+        let Some(base) = std::env::var_os(var).map(PathBuf::from) else { continue };
+        let Ok(rd) = std::fs::read_dir(&base) else { continue };
+        for e in rd.flatten() {
+            let Ok(t) = e.file_type() else { continue };
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !t.is_dir() || t.is_symlink() || SKIP.contains(&name.to_ascii_lowercase().as_str()) {
+                continue;
+            }
+            walk(&e.path(), 4, &name, &mut budget, &mut out);
+        }
+    }
+    // The same folder can be reached twice (a junction to a shared folder): keep one.
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|s| seen.insert(s.path.to_ascii_lowercase()));
+    if let Some(c) = custom() {
+        let own = user_dir(&c).display().to_string().to_ascii_lowercase();
+        out.retain(|s| s.path.to_ascii_lowercase() != own);
+    }
+    out.sort_by(|a, b| b.at.cmp(&a.at));
+    out
+}
+
+#[tauri::command]
+pub async fn save_sources() -> Result<Vec<SaveSource>, String> {
+    tauri::async_runtime::spawn_blocking(scan_sources).await.map_err(|e| e.to_string())
+}
+
+/// Keeps a save found by `save_sources`. Only a path from that list is taken.
+#[tauri::command]
+pub async fn save_import_source(path: String, build: Option<String>) -> Result<SavesView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let found = scan_sources();
+        let src = found.iter().find(|s| s.path == path).ok_or("That save is no longer there.")?;
+        let p = PathBuf::from(&src.path);
+        let name = check_name(&format!("From {}", src.label)).unwrap_or_else(|_| "Imported save".into());
+        keep_from(&p, storage_for(&p).as_deref(), &name)?;
+        Ok(view(build.as_deref()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+const PICTURE_MAX: u64 = 8 * 1024 * 1024;
+
+/// A kept save's picture as a `data:` URL.
+fn picture_of(dir: &Path) -> Option<String> {
+    for (ext, mime) in [("png", "image/png"), ("jpg", "image/jpeg")] {
+        let p = dir.join(format!("picture.{ext}"));
+        if let Ok(bytes) = std::fs::read(&p) {
+            return Some(format!("data:{mime};base64,{}", crate::images::base64(&bytes)));
+        }
+    }
+    None
+}
+
+/// Picks a picture for a kept save (PNG or JPEG, up to 8 MB), or removes it (`clear`).
+#[tauri::command]
+pub async fn save_picture(save: String, clear: Option<bool>, build: Option<String>) -> Result<SavesView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(folder) = save.strip_prefix("kept:") else {
+            return Err("Only saves you kept can have a picture.".to_owned());
+        };
+        let dir = kept_dir().join(plain_folder(folder)?);
+        if !dir.join("slots").is_dir() {
+            return Err("No such save".into());
+        }
+        if clear.unwrap_or(false) {
+            for ext in ["png", "jpg"] {
+                let _ = std::fs::remove_file(dir.join(format!("picture.{ext}")));
+            }
+            return Ok(view(build.as_deref()));
+        }
+        let Some(file) = rfd::FileDialog::new().set_title("A picture for this save").add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file() else {
+            return Ok(view(build.as_deref()));
+        };
+        let size = std::fs::metadata(&file).map(|m| m.len()).map_err(|e| e.to_string())?;
+        if size > PICTURE_MAX {
+            return Err("Pick a picture under 8 MB.".into());
+        }
+        let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
+        let ext = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+            "png"
+        } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            "jpg"
+        } else {
+            return Err("That is not a PNG or JPEG picture.".into());
+        };
+        for old in ["png", "jpg"] {
+            let _ = std::fs::remove_file(dir.join(format!("picture.{old}")));
+        }
+        std::fs::write(dir.join(format!("picture.{ext}")), bytes).map_err(|e| e.to_string())?;
+        Ok(view(build.as_deref()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

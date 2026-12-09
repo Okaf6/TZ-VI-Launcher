@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { RefreshCw, CircleCheck, TriangleAlert, CircleX } from "@lucide/svelte";
+  import { RefreshCw, CircleCheck, TriangleAlert, CircleX, Cpu } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { system } from "$lib/stores/system.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -21,7 +21,7 @@
 <div class="page-glow h-full overflow-y-auto px-8 pt-8 pb-10">
   <div class="mb-6 flex items-end gap-4">
     <div class="flex-1">
-      <h1 class="page-title">System</h1>
+      <h1 class="page-title flex items-center gap-3"><span class="icon-well"><Cpu /></span>System</h1>
       <p class="mt-1 text-muted">What this PC has, against what the builds need.</p>
     </div>
     <Button variant="ghost" busy={system.loading} onclick={() => void load()}><RefreshCw class="size-3.5" />Check again</Button>
@@ -33,7 +33,7 @@
     <div class="h-48 skeleton rounded-lg"></div>
   {:else}
     {@const i = system.info}
-    <section class="panel stripe mb-7 p-5" style:--tone={system.worst === "bad" ? "var(--bad)" : system.worst === "warn" ? "var(--warn)" : "var(--ok)"}>
+    <section class="panel mb-7 p-5">
       <p class="font-display text-[21px] leading-tight font-bold tracking-wide uppercase">{i.verdict}</p>
       <div class="mt-5 grid grid-cols-4 gap-6">
         <Stat value={i.vram_gb.toFixed(1)} unit="GB" label="Video memory" />

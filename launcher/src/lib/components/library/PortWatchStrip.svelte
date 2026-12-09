@@ -53,7 +53,7 @@
   </span>
 {/snippet}
 
-<section class="relative px-8 pt-2 pb-5">
+<section class="relative">
   <div class="mb-3 flex items-center gap-2.5">
     <span class="grid size-6 place-items-center rounded-md bg-accent-soft"><Users class="size-3.5 text-accent-strong" /></span>
     <p class="section-title text-[17px]">PortWatch</p>

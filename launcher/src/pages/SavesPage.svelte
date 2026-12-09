@@ -1,10 +1,14 @@
 <script lang="ts">
-  import { FolderOpen, FolderInput, RotateCcw, Archive, Check, Save, Users, Layers } from "@lucide/svelte";
+  import { FolderOpen, FolderInput, RotateCcw, Archive, Check, Save, Users, Layers, FileArchive, FileInput, Radar, Download } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
+  import { changes } from "$lib/stores/changes.svelte";
   import { toasts } from "$lib/stores/toast.svelte";
   import { bytes, dateTimeOfEpoch } from "$lib/services/format";
-  import type { SaveInfo, SaveSlot, SavesView } from "$lib/types";
+  import type { SaveInfo, SaveSlot, SaveSource, SavesView } from "$lib/types";
+  import { ago } from "$lib/services/format";
+  import KeptSaveCard from "$lib/components/saves/KeptSaveCard.svelte";
+  import Sheet from "$lib/components/ui/Sheet.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Select from "$lib/components/ui/Select.svelte";
@@ -16,7 +20,45 @@
   let view = $state<SavesView | null>(null);
   let busy = $state(false);
   let pending = $state<SaveInfo | null>(null);
+  let mode = $state<"use" | "drop">("use");
   let confirmOpen = $state(false);
+  let keepName = $state("");
+  let sourcesOpen = $state(false);
+  let sources = $state<SaveSource[] | null>(null);
+  let importing = $state<string | null>(null);
+
+  async function rename(s: SaveInfo, name: string): Promise<boolean> {
+    const v = await app.run(() => api.saveRename(s.id, name, build || null));
+    if (!v) return false;
+    view = v;
+    return true;
+  }
+
+  async function exportSave(id: string) {
+    const done = await app.run(() => api.saveExport(id, build || null));
+    if (done) toasts.show("The save was written to the zip.", "ok");
+  }
+
+  async function picture(s: SaveInfo, clear: boolean) {
+    const v = await app.run(() => api.savePicture(s.id, clear, build || null));
+    if (v) view = v;
+  }
+
+  async function importWith(fn: () => Promise<SavesView>, what: string) {
+    const before = view?.kept.length ?? 0;
+    importing = what;
+    const v = await app.run(fn);
+    importing = null;
+    if (!v) return;
+    view = v;
+    if (v.kept.length > before) toasts.show("Imported. It is under Your saves.", "ok");
+  }
+
+  async function scan() {
+    sourcesOpen = true;
+    sources = null;
+    sources = (await app.run(() => api.saveSources())) ?? [];
+  }
 
   const shared = $derived(!!view?.custom);
   const buildName = $derived(app.installs.find((i) => i.id === build)?.name ?? build);
@@ -29,6 +71,7 @@
 
   $effect(() => {
     void build;
+    void changes.saves;
     void load();
   });
 
@@ -51,18 +94,39 @@
 
   function ask(s: SaveInfo) {
     pending = s;
+    mode = "use";
     confirmOpen = true;
+  }
+
+  function askDrop(s: SaveInfo) {
+    pending = s;
+    mode = "drop";
+    confirmOpen = true;
+  }
+
+  async function keep() {
+    const name = keepName.trim();
+    if (!name) return;
+    busy = true;
+    const v = await app.run(() => api.saveKeep(name, build || null));
+    busy = false;
+    if (v) {
+      view = v;
+      keepName = "";
+      toasts.show(`“${name}” is under Your saves. Use it any time.`, "ok");
+    }
   }
 
   async function apply() {
     const s = pending;
     if (!s) return;
     busy = true;
-    const v = await app.run(() => api.saveApply(s.id, build || null));
+    const v = await app.run(() => (mode === "drop" ? api.saveForget(s.id, build || null) : api.saveApply(s.id, build || null)));
     busy = false;
     if (v) {
       view = v;
-      toasts.show(`${s.id.startsWith("backup:") ? "Backup restored" : s.name} in ${where}. It loads the next time you play.`, "ok");
+      if (mode === "drop") toasts.show(`“${s.name}” removed from Your saves.`, "ok");
+      else toasts.show(`${s.id.startsWith("backup:") ? "Backup restored" : s.name} in ${where}. It loads the next time you play.`, "ok");
     }
   }
 
@@ -87,6 +151,7 @@
   const confirmBody = $derived.by(() => {
     const s = pending;
     if (!s) return "";
+    if (mode === "drop") return `“${s.name}” leaves Your saves. What is in the game now stays.`;
     const first = s.id.startsWith("backup:")
       ? `This puts the backup from ${dateTimeOfEpoch(s.at)} back in ${where}.`
       : s.kind === "full"
@@ -100,7 +165,7 @@
   <div class="px-8 pt-8 pb-10 2xl:px-12">
     <div class="mb-6 flex items-end gap-4">
       <div class="flex-1">
-        <h1 class="page-title">Saves</h1>
+        <h1 class="page-title flex items-center gap-3"><span class="icon-well"><Save /></span>Saves</h1>
         <p class="mt-1 text-muted">Start from any point in the story. Using a save backs up what was there first.</p>
       </div>
     </div>
@@ -135,7 +200,7 @@
         {/if}
       </div>
 
-      <div class="min-w-0 border-line max-lg:border-t max-lg:pt-5 lg:border-l lg:pl-6">
+      <div class="min-w-0">
         <p class="eyebrow mb-2">In it now</p>
         {#if !canUse}
           <p class="text-xs text-muted">Nothing picked yet.</p>
@@ -149,9 +214,52 @@
           <div class="mt-3 flex flex-wrap gap-1.5">
             {#each stories(view.current).slice(0, 10) as t (t)}<span class="rounded-md bg-surface-3 px-2 py-0.5 text-[11px] text-muted">{t}</span>{/each}
           </div>
+          <form class="mt-4 flex flex-wrap items-center gap-2" onsubmit={(e) => { e.preventDefault(); void keep(); }}>
+            <input
+              class="h-8 w-52 rounded-md bg-surface-3 px-2.5 text-[13px] outline-none ring-1 ring-inset ring-line placeholder:text-faint focus:ring-accent"
+              placeholder="Name this save"
+              maxlength="40"
+              bind:value={keepName}
+              disabled={busy}
+            />
+            <Button size="sm" type="submit" disabled={busy || !keepName.trim()}><Save class="size-3.5" />Keep this save</Button>
+            <Button size="sm" variant="ghost" type="button" disabled={busy} onclick={() => void exportSave("current")}><FileArchive class="size-3.5" />Export as a zip…</Button>
+          </form>
         {/if}
       </div>
     </section>
+
+    <!-- Saves the player kept -->
+    <div class="mb-3 flex flex-wrap items-center gap-2">
+      <h2 class="eyebrow flex-1">Your saves {#if view?.kept.length}<span class="ml-1 text-faint">{view.kept.length}</span>{/if}</h2>
+      <Button size="sm" variant="ghost" busy={importing === "zip"} disabled={!!importing} onclick={() => void importWith(() => api.saveImportZip(build || null), "zip")}><FileInput class="size-3.5" />Import a zip…</Button>
+      <Button size="sm" variant="ghost" busy={importing === "dir"} disabled={!!importing} onclick={() => void importWith(() => api.saveImportDir(build || null), "dir")}><FolderInput class="size-3.5" />Import a folder…</Button>
+      <Button size="sm" disabled={!!importing} onclick={() => void scan()}><Radar class="size-3.5" />From other launchers</Button>
+    </div>
+    {#if !view?.kept.length}
+      <p class="mb-10 text-sm text-muted">Nothing kept yet. Name the save that is in the game now, above, and it stays here.</p>
+    {:else}
+      <div class="mb-10 grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
+        {#each view.kept as s, k (s.id)}
+          {@const list = stories(s.slots)}
+          {@const l = latest(s.slots)}
+          <KeptSaveCard
+            save={s}
+            index={k}
+            latest={l}
+            meta="{dateTimeOfEpoch(s.at)} · {slotCount(s.slots)} {slotCount(s.slots) === 1 ? 'slot' : 'slots'} · {bytes(s.size)}"
+            tags={list}
+            disabled={!canUse || busy}
+            onUse={() => ask(s)}
+            onOpen={() => void app.run(() => api.openSaves(null, s.id))}
+            onRemove={() => askDrop(s)}
+            onRename={(n) => rename(s, n)}
+            onExport={() => void exportSave(s.id)}
+            onPicture={(clear) => void picture(s, clear)}
+          />
+        {/each}
+      </div>
+    {/if}
 
     <!-- Built-in saves -->
     <div class="mb-3 flex items-baseline gap-3">
@@ -165,7 +273,7 @@
         {#each view?.builtin ?? [] as s, k (s.id)}
           {@const list = stories(s.slots)}
           {@const l = latest(s.slots)}
-          <article class="group panel lift rise flex flex-col overflow-hidden p-0! hover:border-line-strong" style="--i: {k + 1}">
+          <article class="group panel lift rise flex flex-col overflow-hidden p-0! hover:border-line-strong" style="--i: {k + 1}" data-jump="save-{s.id}">
             <div class="relative h-20 overflow-hidden">
               <Cover name={s.name} title class="absolute inset-0 transition-transform duration-700 ease-[var(--ease-out)] group-hover:scale-110" />
               <div class="absolute inset-0 bg-linear-to-t from-card via-card/80 to-black/45"></div>
@@ -203,7 +311,7 @@
     {#if !view?.backups.length}
       <Empty title="No backups yet" body="Each time you use a save, the saves that were there are kept here first." />
     {:else}
-      <div class="panel flex flex-col divide-y divide-line p-0!">
+      <div class="panel flex flex-col p-0!">
         {#each view.backups as b (b.id)}
           {@const l = latest(b.slots)}
           <div class="flex items-center gap-4 px-4 py-3">
@@ -212,6 +320,8 @@
               <p class="truncate text-[13px] font-medium">{l ? `At ${l}` : `${slotCount(b.slots)} save slots`}</p>
               <p class="truncate text-xs text-faint">{dateTimeOfEpoch(b.at)} · from {b.name} · {slotCount(b.slots)} {slotCount(b.slots) === 1 ? "slot" : "slots"} · {bytes(b.size)}</p>
             </div>
+            <Button size="sm" variant="ghost" onclick={() => void exportSave(b.id)} aria-label="Export as a zip"><FileArchive class="size-3.5" /></Button>
+            <Button size="sm" variant="ghost" onclick={() => void app.run(() => api.openSaves(null, b.id))}><FolderOpen class="size-3.5" />Open</Button>
             <Button size="sm" disabled={!canUse || busy} onclick={() => ask(b)}><RotateCcw class="size-3.5" />Restore</Button>
           </div>
         {/each}
@@ -222,8 +332,33 @@
 
 <Confirm
   bind:open={confirmOpen}
-  title={pending?.id.startsWith("backup:") ? "Restore this backup?" : `Use “${pending?.name ?? ""}”?`}
+  title={mode === "drop" ? `Remove “${pending?.name ?? ""}”?` : pending?.id.startsWith("backup:") ? "Restore this backup?" : `Use “${pending?.name ?? ""}”?`}
   body={confirmBody}
-  action={pending?.id.startsWith("backup:") ? "Restore" : "Use this save"}
+  danger={mode === "drop"}
+  action={mode === "drop" ? "Remove" : pending?.id.startsWith("backup:") ? "Restore" : "Use this save"}
   onConfirm={() => void apply()}
 />
+
+<Sheet bind:open={sourcesOpen} title="Saves from other launchers" description="Game saves other launchers and builds keep on this PC. Importing copies one into Your saves; the original stays." width="w-[620px]">
+  {#if sources === null}
+    <div class="flex flex-col gap-2">{#each [0, 1, 2] as n (n)}<div class="h-16 skeleton rounded-lg"></div>{/each}</div>
+    <p class="mt-3 text-xs text-faint">Looking under %LOCALAPPDATA% and %APPDATA%…</p>
+  {:else if !sources.length}
+    <Empty title="None found" body="No other launcher on this PC keeps game saves where the launcher looks. Use Import a folder… to pick one yourself." />
+  {:else}
+    <div class="flex flex-col gap-2">
+      {#each sources as s (s.path)}
+        {@const l = latest(s.slots)}
+        <div class="panel flex items-center gap-3 p-3.5">
+          <span class="icon-well"><Download /></span>
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-[13px] font-semibold">{s.label}{#if l}<span class="font-normal text-muted"> · {l}</span>{/if}</p>
+            <p class="truncate text-[11px] text-faint selectable" title={s.path}>{s.path}</p>
+            <p class="text-[11px] text-faint">{slotCount(s.slots)} {slotCount(s.slots) === 1 ? "slot" : "slots"}{s.at ? ` · changed ${ago(s.at)}` : ""}</p>
+          </div>
+          <Button size="sm" variant="primary" busy={importing === s.path} disabled={!!importing} onclick={() => void importWith(() => api.saveImportSource(s.path, build || null), s.path)}>Import</Button>
+        </div>
+      {/each}
+    </div>
+  {/if}
+</Sheet>

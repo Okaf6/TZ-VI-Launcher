@@ -49,11 +49,6 @@
     if (!portwatch.data && !portwatch.loading) void portwatch.load();
   });
   const isMine = (w: PwMod["works"][number]) => mine.has(w.build.toLowerCase()) || mine.has(w.name.toLowerCase());
-  const toneOf = (m: PwMod) => {
-    if (m.catalog) return "var(--accent)";
-    const tones: Record<string, string> = { menus: "var(--accent-2)", graphics: "var(--info)", hooks: "var(--warn)", launchers: "var(--text-faint)", multiplayer: "var(--ok)" };
-    return tones[m.category] ?? "var(--border-strong)";
-  };
 </script>
 
 <section>
@@ -87,9 +82,9 @@
   {:else}
     <div class="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-4">
       {#each shown as m, k (m.id)}
-        <article class="panel stripe rise flex flex-col gap-2.5 p-4 pl-5" style="--i: {k}; --tone: {toneOf(m)}">
+        <article class="group panel rise flex flex-col gap-2.5 p-4 transition-colors duration-200 hover:border-line-strong" style="--i: {k}">
           <div class="flex items-start gap-3">
-            <Cover name={m.name} art={imageKey(m.repo)} class="size-11 shrink-0 rounded-lg ring-1 ring-white/10" />
+            <Cover name={m.name} art={imageKey(m.repo)} class="size-11 shrink-0 rounded-lg ring-1 ring-white/10 transition-transform duration-300 group-hover:scale-105" />
             <div class="min-w-0 flex-1">
               <h3 class="truncate font-display text-[18px] leading-tight font-bold tracking-wide uppercase">{m.name}</h3>
               <p class="truncate text-xs text-muted">{m.repo}</p>

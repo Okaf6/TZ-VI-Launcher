@@ -8,13 +8,13 @@
   --bg: #08080a;
   --bg-raised: #0f0f12;
   --stage: #0c0c0f;
-  --card: #121215;
-  --card-hover: #16161a;
+  --card: #17171c;
+  --card-hover: #1c1c22;
   --surface: rgb(255 255 255 / 0.03);
   --surface-2: rgb(255 255 255 / 0.05);
   --surface-3: rgb(255 255 255 / 0.08);
-  --border: #1f1f24;
-  --border-strong: #2d2d34;
+  --border: #2a2a32;
+  --border-strong: #3a3a44;
   --text: #f2f2f4;
   --text-muted: #9b9ba6;
   --text-faint: #76768a;
@@ -27,9 +27,9 @@
   --accent-2: #5fb4ff;
   --accent-ink: #ffffff;
   --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
-  --radius-sm: 5px;
-  --radius: 7px;
-  --radius-lg: 10px;
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
   color-scheme: dark;
@@ -98,6 +98,10 @@ html.mica {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
+@keyframes jump-flash {
+  0%, 35% { box-shadow: 0 0 0 2px var(--accent), 0 0 32px -4px var(--accent); }
+  100% { box-shadow: 0 0 0 2px transparent, 0 0 32px -4px transparent; }
+}
 @keyframes grow-x {
   from { transform: scaleX(0); }
   to { transform: scaleX(1); }
@@ -105,6 +109,10 @@ html.mica {
 @keyframes shimmer {
   from { background-position: 150% 0; }
   to { background-position: -50% 0; }
+}
+@keyframes sheen {
+  from { transform: translateX(-140%); }
+  to { transform: translateX(460%); }
 }
 @keyframes ken-burns {
   from { transform: scale(1.02) translate3d(0, 0, 0); }
@@ -208,10 +216,10 @@ html.playing *::after {
   .stage {
     position: relative;
     isolation: isolate;
+    margin: 0 8px 8px 0;
     background: var(--stage);
-    border-top-left-radius: 12px;
-    border-top: 1px solid var(--border);
-    border-left: 1px solid var(--border);
+    border-radius: 16px;
+    border: 1px solid var(--border);
     overflow: hidden;
   }
   /* A still wash in the corner, so a short page is not a flat black field. */
@@ -219,16 +227,30 @@ html.playing *::after {
     content: "";
     position: absolute;
     z-index: 0;
-    top: 0;
-    left: 0;
-    width: 640px;
-    height: 280px;
+    top: -80px;
+    left: -80px;
+    width: 520px;
+    height: 320px;
     pointer-events: none;
-    background: radial-gradient(closest-side, color-mix(in oklab, var(--accent) 11%, transparent), transparent 72%);
+    background: radial-gradient(closest-side, color-mix(in oklab, var(--accent) 8%, transparent), transparent 72%);
   }
   .stage > * {
     position: relative;
     z-index: 1;
+  }
+  .stage::after {
+    content: "";
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    right: 24px;
+    left: 24px;
+    height: 1px;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.18), transparent);
+  }
+  .page-title + p {
+    max-width: 42rem;
   }
 
   /* A card: flat, a thin line, a little lighter on hover. The pointer lights its border
@@ -285,12 +307,17 @@ html.playing *::after {
   .stripe::before {
     content: "";
     position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    width: 3px;
-    background: var(--tone, var(--accent));
+    inset: 0;
+    background: radial-gradient(70% 140% at 0% 50%, color-mix(in oklab, var(--tone, var(--accent)) 13%, transparent), transparent 70%);
     pointer-events: none;
+  }
+  .stripe > * {
+    position: relative;
+  }
+
+  /* Where the quick-jump search landed: a short glow round it. */
+  .jump-flash {
+    animation: jump-flash 1.6s var(--ease-out);
   }
 
   /* Floating things (menus, dialogs, toasts, sheets). */
@@ -314,7 +341,6 @@ html.playing *::after {
   }
   /* A page's title: condensed, bold, in capitals. */
   .page-title {
-    position: relative;
     font-family: var(--font-display);
     font-size: 34px;
     line-height: 1;
@@ -323,15 +349,22 @@ html.playing *::after {
     text-transform: uppercase;
     color: var(--text);
   }
-  .page-title::before {
-    content: "";
-    position: absolute;
-    top: 0.12em;
-    bottom: 0.12em;
-    left: -14px;
-    width: 3px;
-    border-radius: 2px;
-    background: var(--accent);
+  /* A small accent tile for an icon, beside a title or in a row. */
+  .icon-well {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    color: var(--accent-strong);
+    background: color-mix(in oklab, var(--accent) 16%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 32%, transparent);
+    animation: pop-in 420ms var(--ease-out) both;
+  }
+  .icon-well svg {
+    width: 16px;
+    height: 16px;
   }
   /* A section's heading inside a page. */
   .section-title {
@@ -408,9 +441,9 @@ html.playing *::after {
     gap: 6px;
     height: 24px;
     padding: 0 10px;
-    border-radius: 6px;
+    border-radius: 999px;
     border: 1px solid var(--border);
-    background: var(--card);
+    background: rgb(255 255 255 / 0.03);
     font-size: 11px;
     white-space: nowrap;
   }
@@ -463,11 +496,32 @@ html.playing *::after {
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    transition: background-color 160ms, box-shadow 200ms, transform 150ms var(--ease-out);
+    box-shadow: 0 10px 22px -14px color-mix(in oklab, var(--accent) 90%, transparent);
+    transition: background-color 160ms, box-shadow 200ms, transform 180ms var(--ease-out);
   }
   .btn-primary:not(:disabled):hover {
     background: var(--accent-strong);
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent);
+    transform: translateY(-1px);
+    box-shadow:
+      0 0 0 3px color-mix(in oklab, var(--accent) 24%, transparent),
+      0 14px 28px -12px color-mix(in oklab, var(--accent) 80%, transparent);
+  }
+  /* One light pass across a banner when it arrives. */
+  .shine-once {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .shine-once::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 28%;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.2), transparent);
+    animation: sheen 900ms var(--ease-out) 280ms both;
   }
   .press:not(:disabled):active {
     transform: scale(0.97);
@@ -509,7 +563,7 @@ html.playing *::after {
   .meter {
     position: relative;
     display: block;
-    height: 6px;
+    height: 7px;
     overflow: hidden;
     border-radius: 99px;
     background: rgb(255 255 255 / 0.07);

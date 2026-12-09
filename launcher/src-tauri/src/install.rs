@@ -137,7 +137,7 @@ pub fn all() -> Vec<Install> {
 /// A job that runs: the process it waits on now (to stop it) and whether Cancel was pressed.
 #[derive(Clone, Default)]
 pub struct Job {
-    pid: Arc<AtomicU32>,
+    pub(crate) pid: Arc<AtomicU32>,
     cancel: Arc<AtomicBool>,
 }
 
@@ -161,7 +161,7 @@ struct JobEvent {
 pub(crate) struct Reporter {
     app: AppHandle,
     id: String,
-    job: Job,
+    pub(crate) job: Job,
 }
 
 impl Reporter {

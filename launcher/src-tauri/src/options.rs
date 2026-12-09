@@ -505,6 +505,22 @@ pub fn title_settings(id: String) -> Result<TitleView, String> {
     view(&id)
 }
 
+/// Writes the picture keys this build actually has. A key or a value it does not list is left out.
+pub fn apply_picture(state: &crate::AppState, id: &str, values: Vec<(String, String)>) -> Result<usize, String> {
+    let path = title_settings_path(id)?;
+    let settings = parse_title_settings(&std::fs::read_to_string(&path).map_err(|e| e.to_string())?);
+    let values: Vec<_> = values
+        .into_iter()
+        .filter(|(k, v)| settings.iter().any(|s| &s.key == k && s.choices.iter().any(|c| c == v)))
+        .take(240)
+        .collect();
+    let n = values.len();
+    if n > 0 {
+        set_values(state, id, values)?;
+    }
+    Ok(n)
+}
+
 /// Sets keys: in the file at once, or as pending while this build runs.
 fn set_values(state: &crate::AppState, id: &str, values: Vec<(String, String)>) -> Result<TitleView, String> {
     let path = title_settings_path(id)?;

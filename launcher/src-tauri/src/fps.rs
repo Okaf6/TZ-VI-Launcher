@@ -202,7 +202,13 @@ pub fn stats(samples: &[Sample], from: &str) -> FpsStats {
     } else {
         (percentile(&sorted, 0.01).map(round), percentile(&sorted, 0.05).map(round))
     };
+    let draws: Vec<f64> = samples.iter().filter_map(|s| s.draws).collect();
     FpsStats {
+        min: sorted.first().copied().map(round),
+        under30: Some(round_to(sorted.iter().filter(|f| **f < 30.0).count() as f64 / sorted.len() as f64, 3)),
+        draws: (!draws.is_empty()).then(|| (draws.iter().sum::<f64>() / draws.len() as f64).round()),
+        p99_ms: (!tails.is_empty()).then(|| round(tails.iter().map(|t| t.1).sum::<f64>() / tails.len() as f64)),
+        timeline: timeline(samples, 240),
         samples: samples.len(),
         avg: Some(round(sorted.iter().sum::<f64>() / sorted.len() as f64)),
         median: percentile(&sorted, 0.5).map(round),
@@ -211,6 +217,38 @@ pub fn stats(samples: &[Sample], from: &str) -> FpsStats {
         max: sorted.last().copied().map(round),
         from: from.to_owned(),
     }
+}
+
+fn round_to(v: f64, places: i32) -> f64 {
+    let p = 10f64.powi(places);
+    (v * p).round() / p
+}
+
+/// The readings that carry a time, in order, as at most `points` averages over equal stretches.
+fn timeline(samples: &[Sample], points: usize) -> Vec<[f64; 2]> {
+    let mut timed: Vec<(f64, f64)> = samples.iter().filter_map(|s| s.at.map(|t| (t, s.fps))).collect();
+    timed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if timed.len() <= points {
+        return timed.into_iter().map(|(t, f)| [t.round(), round(f)]).collect();
+    }
+    let (first, last) = (timed[0].0, timed[timed.len() - 1].0);
+    let width = ((last - first) / points as f64).max(1e-6);
+    let mut out: Vec<[f64; 2]> = Vec::with_capacity(points);
+    let mut bucket = (0usize, 0.0f64, 0.0f64);
+    let mut current = 0usize;
+    for (t, f) in timed {
+        let b = (((t - first) / width) as usize).min(points - 1);
+        if b != current && bucket.0 > 0 {
+            out.push([(bucket.1 / bucket.0 as f64).round(), round(bucket.2 / bucket.0 as f64)]);
+            bucket = (0, 0.0, 0.0);
+        }
+        current = b;
+        bucket = (bucket.0 + 1, bucket.1 + t, bucket.2 + f);
+    }
+    if bucket.0 > 0 {
+        out.push([(bucket.1 / bucket.0 as f64).round(), round(bucket.2 / bucket.0 as f64)]);
+    }
+    out
 }
 
 /// A session's figures from its logs and the window watch. Log reports count from the run's

@@ -610,8 +610,17 @@ pub fn set_mod_file(state: tauri::State<crate::AppState>, id: String, rel: Strin
     if file.on == on {
         return Ok(listed);
     }
-    let app = build_dir(&id).join("app");
-    let from = app.join(safe_rel(&rel).ok_or("bad path")?);
+    switch_file(&build_dir(&id).join("app"), file, on)?;
+    build_mods(id)
+}
+
+/// Turns one listed mod file on or off: `.off` in `mods\`, a move between `scripts\` and
+/// `scripts-off\` for Script Hook plugins.
+fn switch_file(app: &Path, file: &ModFile, on: bool) -> Result<(), String> {
+    if file.on == on {
+        return Ok(());
+    }
+    let from = app.join(safe_rel(&file.rel).ok_or("bad path")?);
     let to = match (file.place, on) {
         ("mods", true) => PathBuf::from(from.display().to_string().trim_end_matches(".off")),
         ("mods", false) => PathBuf::from(format!("{}.off", from.display())),
@@ -621,8 +630,15 @@ pub fn set_mod_file(state: tauri::State<crate::AppState>, id: String, rel: Strin
     if to.exists() {
         return Err(format!("{} is there twice; remove one copy by hand", file.name));
     }
-    std::fs::rename(&from, &to).map_err(|e| e.to_string())?;
-    build_mods(id)
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&from, &to).map_err(|e| e.to_string())
+}
+
+/// A mod file's name that stays the same whether it is on or off.
+fn ident(f: &ModFile) -> String {
+    format!("{}:{}", f.place, f.name.to_ascii_lowercase())
 }
 
 fn setting_name(name: &str) -> bool {
@@ -971,7 +987,7 @@ mod listed_tests {
         net::Asset { name: name.into(), size: 1, url: String::new(), digest: None }
     }
     fn release(names: &[&str]) -> Release {
-        Release { tag: "v1".into(), name: None, published: None, prerelease: None, url: None, assets: names.iter().map(|n| asset(n)).collect() }
+        Release { tag: "v1".into(), name: None, published: None, prerelease: None, url: None, body: None, assets: names.iter().map(|n| asset(n)).collect() }
     }
 
     #[test]
@@ -980,5 +996,239 @@ mod listed_tests {
         assert_eq!(pick_asset(&release(&["mod-linux.tar.gz", "Mod.asi"])).unwrap().name, "Mod.asi");
         assert_eq!(pick_asset(&release(&["dxgi.dll"])).map(|a| a.name), None);
         assert_eq!(pick_asset(&release(&["tool.exe", "SHA256SUMS.txt"])).map(|a| a.name), None);
+    }
+}
+
+// ------------------------------------------------------------------ Mod profiles
+
+/// A named set of a build's mod files that are on (the rest off), kept in
+/// `builds\<id>\mod-profiles.json`.
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct ModProfile {
+    name: String,
+    /// `place:name` of each file that is on, lowercase.
+    on: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct ModProfiles {
+    /// The profile last put in place, if the files still match it.
+    #[serde(default)]
+    active: Option<String>,
+    #[serde(default)]
+    profiles: Vec<ModProfile>,
+}
+
+fn profiles_path(id: &str) -> PathBuf {
+    build_dir(id).join("mod-profiles.json")
+}
+
+fn load_profiles(id: &str) -> ModProfiles {
+    std::fs::read(profiles_path(id)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn save_profiles(id: &str, p: &ModProfiles) -> Result<(), String> {
+    let text = serde_json::to_vec_pretty(p).map_err(|e| e.to_string())?;
+    std::fs::write(profiles_path(id), text).map_err(|e| e.to_string())
+}
+
+fn on_now(files: &[ModFile]) -> Vec<String> {
+    let mut on: Vec<String> = files.iter().filter(|f| f.on).map(ident).collect();
+    on.sort();
+    on
+}
+
+/// The profiles, with `active` cleared when the files were switched since.
+fn profiles_view(id: &str) -> Result<ModProfiles, String> {
+    let mut p = load_profiles(id);
+    let now = on_now(&build_mods(id.to_owned())?.files);
+    if let Some(name) = p.active.clone() {
+        let same = p.profiles.iter().find(|x| x.name == name).is_some_and(|x| {
+            let mut want = x.on.clone();
+            want.sort();
+            want == now
+        });
+        if !same {
+            p.active = None;
+        }
+    }
+    Ok(p)
+}
+
+fn valid_profile_name(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 32 {
+        return Err("Give the profile a name, up to 32 characters.".into());
+    }
+    if !name.chars().all(|c| c.is_alphanumeric() || " ._-+()".contains(c)) {
+        return Err("A profile name uses letters, digits, spaces and . _ - + ( ).".into());
+    }
+    Ok(name.to_owned())
+}
+
+#[tauri::command]
+pub fn mod_profiles(id: String) -> Result<ModProfiles, String> {
+    if !install::valid_id(&id) {
+        return Err("not a build".into());
+    }
+    profiles_view(&id)
+}
+
+/// Saves the files that are on now as a profile (a new one, or over one of the same name).
+#[tauri::command]
+pub fn save_mod_profile(id: String, name: String) -> Result<ModProfiles, String> {
+    if !install::valid_id(&id) {
+        return Err("not a build".into());
+    }
+    let name = valid_profile_name(&name)?;
+    let on = on_now(&build_mods(id.clone())?.files);
+    let mut p = load_profiles(&id);
+    match p.profiles.iter_mut().find(|x| x.name.eq_ignore_ascii_case(&name)) {
+        Some(x) => x.on = on,
+        None => p.profiles.push(ModProfile { name: name.clone(), on }),
+    }
+    p.active = Some(name);
+    save_profiles(&id, &p)?;
+    profiles_view(&id)
+}
+
+/// Turns on exactly the profile's files and turns the others off.
+#[tauri::command]
+pub fn apply_mod_profile(state: tauri::State<crate::AppState>, id: String, name: String) -> Result<ModProfiles, String> {
+    if !install::valid_id(&id) {
+        return Err("not a build".into());
+    }
+    if crate::play::running_id(&state).as_deref() == Some(id.as_str()) {
+        return Err("close the game first".into());
+    }
+    let mut p = load_profiles(&id);
+    let want = p.profiles.iter().find(|x| x.name == name).ok_or("no such profile")?.on.clone();
+    set_files(&id, |f| want.contains(&ident(f)))?;
+    p.active = Some(name);
+    save_profiles(&id, &p)?;
+    profiles_view(&id)
+}
+
+#[tauri::command]
+pub fn delete_mod_profile(id: String, name: String) -> Result<ModProfiles, String> {
+    if !install::valid_id(&id) {
+        return Err("not a build".into());
+    }
+    let mut p = load_profiles(&id);
+    p.profiles.retain(|x| x.name != name);
+    if p.active.as_deref() == Some(name.as_str()) {
+        p.active = None;
+    }
+    save_profiles(&id, &p)?;
+    profiles_view(&id)
+}
+
+/// Every listed mod file on, or every one off.
+#[tauri::command]
+pub fn set_all_mods(state: tauri::State<crate::AppState>, id: String, on: bool) -> Result<BuildMods, String> {
+    if !install::valid_id(&id) {
+        return Err("not a build".into());
+    }
+    if crate::play::running_id(&state).as_deref() == Some(id.as_str()) {
+        return Err("close the game first".into());
+    }
+    set_files(&id, |_| on)?;
+    build_mods(id)
+}
+
+/// Switches each listed file to `want(file)`. Stops at the first file that cannot move.
+fn set_files(id: &str, want: impl Fn(&ModFile) -> bool) -> Result<(), String> {
+    let app = build_dir(id).join("app");
+    for f in build_mods(id.to_owned())?.files {
+        switch_file(&app, &f, want(&f))?;
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ Start without mods
+
+/// The files "Play without mods" moved aside for one run: `[from, to]` relative to `app\`.
+/// Kept on disk, so a launcher that closed during the run still puts them back.
+fn paused_path(id: &str) -> PathBuf {
+    build_dir(id).join("mods-paused.json")
+}
+
+/// Moves every mod of the build aside for one run: the listed files (`.off`, `scripts-off\`)
+/// and the files a catalog mod put beside the program (Menyoo's `dxgi.dll`).
+pub fn pause_all(id: &str) -> Result<usize, String> {
+    restore_paused(id);
+    let app = build_dir(id).join("app");
+    let mut moved: Vec<[String; 2]> = Vec::new();
+    let rel_of = |p: &Path| p.strip_prefix(&app).map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+    let result = (|| -> Result<(), String> {
+        for f in build_mods(id.to_owned())?.files.into_iter().filter(|f| f.on) {
+            let from = app.join(safe_rel(&f.rel).ok_or("bad path")?);
+            switch_file(&app, &f, false)?;
+            let to = if f.place == "mods" {
+                PathBuf::from(format!("{}.off", from.display()))
+            } else {
+                app.join("data").join("shvi").join("scripts-off").join(&f.name)
+            };
+            moved.push([rel_of(&from), rel_of(&to)]);
+        }
+        let inst = install::load(id).ok_or("not installed")?;
+        for rec in &inst.mods {
+            for rel in &rec.files {
+                let lower = rel.to_ascii_lowercase();
+                if lower.starts_with("mods\\") || lower.starts_with("data\\shvi\\") {
+                    continue;
+                }
+                let Some(r) = safe_rel(rel) else { continue };
+                let from = app.join(&r);
+                let lowname = from.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+                if !from.is_file() || !(lowname.ends_with(".dll") || lowname.ends_with(".asi")) {
+                    continue;
+                }
+                let to = PathBuf::from(format!("{}.off", from.display()));
+                if to.exists() {
+                    continue;
+                }
+                std::fs::rename(&from, &to).map_err(|e| e.to_string())?;
+                moved.push([rel_of(&from), rel_of(&to)]);
+            }
+        }
+        Ok(())
+    })();
+    // Written even after a failure, so what did move goes back.
+    let _ = std::fs::write(paused_path(id), serde_json::to_vec(&moved).unwrap_or_default());
+    if let Err(e) = result {
+        restore_paused(id);
+        return Err(e);
+    }
+    Ok(moved.len())
+}
+
+/// Puts back what `pause_all` moved, if anything is still aside.
+pub fn restore_paused(id: &str) {
+    let path = paused_path(id);
+    let Ok(bytes) = std::fs::read(&path) else { return };
+    let moved: Vec<[String; 2]> = serde_json::from_slice(&bytes).unwrap_or_default();
+    let app = build_dir(id).join("app");
+    let mut left = Vec::new();
+    for pair in moved.into_iter().rev() {
+        let (Some(from), Some(to)) = (safe_rel(&pair[0]), safe_rel(&pair[1])) else { continue };
+        let (from, to) = (app.join(from), app.join(to));
+        if to.exists() && !from.exists() && std::fs::rename(&to, &from).is_err() {
+            left.push(pair);
+        }
+    }
+    if left.is_empty() {
+        let _ = std::fs::remove_file(&path);
+    } else {
+        let _ = std::fs::write(&path, serde_json::to_vec(&left).unwrap_or_default());
+    }
+}
+
+/// At start: any build whose run without mods did not finish here gets its mods back.
+pub fn restore_all_paused() {
+    for inst in install::installed() {
+        if paused_path(&inst.id).exists() {
+            restore_paused(&inst.id);
+        }
     }
 }

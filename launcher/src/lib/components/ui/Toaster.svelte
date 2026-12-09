@@ -7,7 +7,7 @@
   {#each toasts.items as t (t.id)}
     <div
       role={t.tone === "bad" ? "alert" : "status"}
-      class="stripe pointer-events-auto relative flex items-start gap-3 glass-pop rounded-lg py-3 pr-3.5 pl-4.5 animate-slide-in selectable"
+      class="pointer-events-auto relative flex items-start gap-3 glass-pop rounded-lg py-3 pr-3.5 pl-3.5 animate-slide-in selectable"
       style="--tone: {t.tone === 'bad' ? 'var(--bad)' : t.tone === 'ok' ? 'var(--ok)' : 'var(--info)'}"
     >
       <p class="min-w-0 flex-1 text-[13px] break-words">{t.text}</p>

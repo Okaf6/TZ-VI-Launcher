@@ -20,8 +20,14 @@
     /** The PortWatch picture key (see `imageKey`); the generated art shows while it loads or when there is none. */
     art?: string | null;
     class?: string;
+    /** Where a square picture's tile sits from the right edge (CSS length), so it can make room for something on the art. */
+    tileRight?: string;
+    /** Shows a square picture as a tile on the art. Off where the page shows it itself. */
+    tile?: boolean;
+    /** Told whether the picture is wide (a banner) or square, once it is loaded. */
+    onShape?: (wide: boolean) => void;
   }
-  let { name, title = false, art = null, class: extra = "" }: Props = $props();
+  let { name, title = false, art = null, class: extra = "", tileRight = "8%", tile = true, onShape }: Props = $props();
 
   const src = $derived(images.get(art));
   /** Wide art (a banner) fills the right side; a square one (an owner's avatar, a logo) is
@@ -34,6 +40,7 @@
   function measure(e: Event) {
     const img = e.currentTarget as HTMLImageElement;
     wide = img.naturalWidth >= img.naturalHeight * 1.5;
+    onShape?.(wide);
   }
 
   const h = $derived(hashOf(name.toLowerCase()));
@@ -73,8 +80,8 @@
     {#if title}
       {#if wide !== false}
         <img {src} alt="" onload={measure} class="cover-fade absolute inset-y-0 right-0 h-full w-auto max-w-[75%] object-cover transition-opacity duration-300 {wide ? 'opacity-100' : 'opacity-0'}" />
-      {:else}
-        <div class="absolute top-1/2 right-[8%] aspect-square h-[52%] max-h-40 -translate-y-1/2 animate-fade-in">
+      {:else if tile}
+        <div class="absolute top-1/2 aspect-square h-[52%] max-h-40 -translate-y-1/2 animate-fade-in" style:right={tileRight}>
           <div class="absolute -inset-8 rounded-full opacity-70 blur-2xl" style:background="hsl({hue} 75% 52% / 0.55)"></div>
           <div class="relative size-full overflow-hidden rounded-2xl shadow-[0_22px_50px_-14px_rgb(0_0_0/0.85)] ring-1 ring-white/25">
             <img {src} alt="" class="size-full object-cover" />

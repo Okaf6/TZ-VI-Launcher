@@ -5,9 +5,10 @@ import { api, errorText } from "$lib/api/commands";
 import { onRun } from "$lib/api/events";
 import { toasts } from "./toast.svelte";
 import { jobs } from "./jobs.svelte";
-import type { BuildUpdate, Install, LauncherUpdate, Session, Status } from "$lib/types";
+import { changes } from "./changes.svelte";
+import type { BuildUpdate, Install, LauncherUpdate, ReleaseNote, Session, Status } from "$lib/types";
 
-export type Route = "library" | "build" | "builds" | "mods" | "sessions" | "saves" | "console" | "system" | "portwatch" | "settings";
+export type Route = "library" | "build" | "builds" | "mods" | "sessions" | "saves" | "console" | "system" | "portwatch" | "settings" | "about" | "crash" | "disk";
 
 class AppStore {
   ready = $state(false);
@@ -37,10 +38,17 @@ class AppStore {
       return;
     }
     await jobs.start();
+    // A change anywhere: the library, the choices and the sessions are read again.
+    changes.listen((areas) => {
+      if (areas.includes("builds") || areas.includes("mods")) void this.refreshInstalls().then(() => this.refreshStatus());
+      if (areas.includes("sessions")) void this.loadSessions();
+    });
     jobs.onFinish(async (e) => {
       toasts.show(e.text, e.ok ? "ok" : "bad");
+      // An install, update, mod or shader job changed files on disk.
+      changes.bump(e.id.startsWith("shaders-") ? ["shaders"] : e.id.startsWith("mod-") ? ["mods"] : ["builds", "mods", "shaders"]);
       await this.refreshInstalls();
-      if (e.ok && !e.id.startsWith("mod-") && !this.status?.config.selected) await this.select(e.id);
+      if (e.ok && !e.id.startsWith("mod-") && !e.id.startsWith("shaders-") && !this.status?.config.selected) await this.select(e.id);
       if (e.ok) void this.checkUpdates();
     });
     await onRun(async (id) => {
@@ -51,6 +59,11 @@ class AppStore {
     void this.checkUpdates();
     void this.loadSessions();
     window.setTimeout(() => void this.checkLauncher(), 4000);
+    window.setTimeout(() => void this.checkNotes(), 2500);
+    // Measured once in the background, so the Disk usage page opens with numbers at once.
+    window.setTimeout(() => {
+      if (!this.running) void api.diskUsage().catch(() => null);
+    }, 8000);
     // A launcher left open for days still hears of a new release.
     window.setInterval(() => void this.checkLauncher(), 6 * 60 * 60 * 1000);
   }
@@ -90,10 +103,47 @@ class AppStore {
     this.route = route;
   }
 
-  /** The build's own page. */
-  openBuild(id: string) {
+  /** The Ctrl+K quick-jump search is open. */
+  searchOpen = $state(false);
+
+  /** The tab a build's page opens on, once (the quick-jump search sets it). */
+  buildTab = $state<string | null>(null);
+
+  /** The build's own page, on a tab if one is named. */
+  openBuild(id: string, tab: string | null = null) {
     if (this.status?.config.selected !== id) void this.select(id);
+    this.buildTab = tab;
     this.route = "build";
+  }
+
+  /** Takes the tab set by `openBuild`, so a later visit opens on Overview again. */
+  takeBuildTab(): string | null {
+    const t = this.buildTab;
+    this.buildTab = null;
+    return t;
+  }
+
+  /**
+   * Opens a page and brings the element marked `data-jump="<key>"` into view with a short
+   * glow. The page may still be arriving, so this looks for it for up to a second and a half.
+   */
+  jump(route: Route, key: string | null = null) {
+    this.route = route;
+    if (!key) return;
+    const until = performance.now() + 1500;
+    const find = () => {
+      const el = document.querySelector<HTMLElement>(`[data-jump="${CSS.escape(key)}"]`);
+      if (el) {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        el.classList.remove("jump-flash");
+        void el.offsetWidth;
+        el.classList.add("jump-flash");
+        setTimeout(() => el.classList.remove("jump-flash"), 1800);
+      } else if (performance.now() < until) {
+        requestAnimationFrame(find);
+      }
+    };
+    requestAnimationFrame(find);
   }
 
   /** The build's sheet on the Builds page (releases, details). */
@@ -105,14 +155,15 @@ class AppStore {
   /** Id of the build being started, for the button's spinner. */
   starting = $state<string | null>(null);
 
-  async play(id: string) {
+  async play(id: string, noMods = false) {
     if (!this.status?.game_ok) {
       toasts.show("Pick the game folder first. It is the folder with the game's files.", "bad");
       this.route = "settings";
       return;
     }
     this.starting = id;
-    const s = await this.run(() => api.play(id));
+    const s = await this.run(() => api.play(id, noMods));
+    if (s && noMods) toasts.show("Started without mods. They are back on when the game closes.", "ok");
     if (s) this.apply(s);
     this.starting = null;
   }
@@ -160,6 +211,30 @@ class AppStore {
       localStorage.setItem("launcher-update-told", up.tag);
       toasts.show(`TZ-VI Launcher ${up.tag} is out. Update from the sidebar or Settings.`);
     }
+  }
+
+  /** Release notes not shown yet (after an update), for the What's new window. */
+  notes = $state<ReleaseNote[]>([]);
+  /** Notes asked for by hand (About, a build page), shown in the same window. */
+  notesManual = $state<ReleaseNote[] | null>(null);
+
+  async checkNotes() {
+    const n = await api.notesPending().catch(() => null);
+    if (n?.length) this.notes = n;
+  }
+
+  /** Closes the window; notes shown after an update count as seen. */
+  async notesDone() {
+    const keys = this.notes.map((n) => n.key);
+    this.notes = [];
+    this.notesManual = null;
+    if (keys.length) await api.notesSeen(keys).catch(() => undefined);
+  }
+
+  async showNotes(id: string | null) {
+    const n = await this.run(() => api.releaseNotes(id));
+    if (n?.length) this.notesManual = n;
+    else if (n) toasts.show("No release notes were found.");
   }
 
   updatingLauncher = $state(false);

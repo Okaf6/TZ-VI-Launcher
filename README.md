@@ -18,25 +18,33 @@ page for newer versions and can update itself from the sidebar or Settings.
 
 ## The window
 
-<p><img src="docs/screens/library.png" alt="Library, with the build you play" width="880"></p>
+<p><img src="docs/screens/Play.png" alt="Play: the build you start, its settings and your last sessions" width="880"></p>
 
-<p><img src="docs/screens/build.png" alt="A build's page: its picture, PortWatch's numbers, and your own sessions" width="880"></p>
+<p><img src="docs/screens/InstalledBuilds.png" alt="Installed builds" width="880"></p>
 
-<p><img src="docs/screens/builds.png" alt="Every build PortWatch tracks" width="880"></p>
+<p><img src="docs/screens/Builds.png" alt="Every build PortWatch tracks" width="880"></p>
 
-<p><img src="docs/screens/mods.png" alt="PortWatch's mods" width="880"></p>
+<p><img src="docs/screens/Buildsinstall.png" alt="Installing a build from its own releases" width="880"></p>
 
-<p><img src="docs/screens/sessions.png" alt="Sessions and their frame rates" width="880"></p>
+<p><img src="docs/screens/BuildOptions.png" alt="A build's options" width="880"></p>
 
-<p><img src="docs/screens/portwatch.png" alt="PortWatch's scores" width="880"></p>
+<p><img src="docs/screens/Controlls.png" alt="Controls" width="880"></p>
 
-<p><img src="docs/screens/system.png" alt="What this PC has" width="880"></p>
+<p><img src="docs/screens/Mods.png" alt="Mods" width="880"></p>
 
-<p><img src="docs/screens/build-settings.png" alt="A build's picture settings" width="880"></p>
+<p><img src="docs/screens/PortWatch.png" alt="PortWatch's scores" width="880"></p>
 
-<p><img src="docs/screens/build-mods.png" alt="Mods installed for one build" width="880"></p>
+<p><img src="docs/screens/Sessions.png" alt="Sessions and their frame rates" width="880"></p>
 
-<p><img src="docs/screens/build-readme.png" alt="The build's own read me" width="880"></p>
+<p><img src="docs/screens/SessionsInfo.png" alt="One session in detail" width="880"></p>
+
+<p><img src="docs/screens/Saves.png" alt="Saves" width="880"></p>
+
+<p><img src="docs/screens/CrasHelper.png" alt="Crash helper" width="880"></p>
+
+<p><img src="docs/screens/DiskUsage.png" alt="Disk usage" width="880"></p>
+
+<p><img src="docs/screens/System.png" alt="What this PC has" width="880"></p>
 
 ## Requirements
 

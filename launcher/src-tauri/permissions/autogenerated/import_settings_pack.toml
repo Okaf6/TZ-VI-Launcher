@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-settings-pack"
+description = "Enables the import_settings_pack command without any pre-configured scope."
+commands.allow = ["import_settings_pack"]
+
+[[permission]]
+identifier = "deny-import-settings-pack"
+description = "Denies the import_settings_pack command without any pre-configured scope."
+commands.deny = ["import_settings_pack"]

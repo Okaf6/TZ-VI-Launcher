@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-disk-clean"
+description = "Enables the disk_clean command without any pre-configured scope."
+commands.allow = ["disk_clean"]
+
+[[permission]]
+identifier = "deny-disk-clean"
+description = "Denies the disk_clean command without any pre-configured scope."
+commands.deny = ["disk_clean"]

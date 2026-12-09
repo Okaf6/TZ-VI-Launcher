@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Library, LayoutList, Puzzle, History, Terminal, Cpu, Settings, ArrowUpCircle, Download, Save, Radar } from "@lucide/svelte";
+  import { Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, ArrowUpCircle, Download, Save, Radar, Info, LifeBuoy, HardDrive } from "@lucide/svelte";
   import type { Component } from "svelte";
   import { app, type Route } from "$lib/stores/app.svelte";
   import { jobs } from "$lib/stores/jobs.svelte";
@@ -8,15 +8,18 @@
   import Cover from "$lib/components/ui/Cover.svelte";
 
   const nav: { route: Route; label: string; icon: Component }[] = [
-    { route: "library", label: "Library", icon: Library },
+    { route: "library", label: "Play", icon: Play },
     { route: "builds", label: "Builds", icon: LayoutList },
     { route: "mods", label: "Mods", icon: Puzzle },
     { route: "saves", label: "Saves", icon: Save },
     { route: "sessions", label: "Sessions", icon: History },
     { route: "console", label: "Console", icon: Terminal },
+    { route: "crash", label: "Crash helper", icon: LifeBuoy },
     { route: "system", label: "System", icon: Cpu },
+    { route: "disk", label: "Disk usage", icon: HardDrive },
     { route: "portwatch", label: "PortWatch", icon: Radar },
     { route: "settings", label: "Settings", icon: Settings },
+    { route: "about", label: "About", icon: Info },
   ];
   /** Height of a row plus the gap under it (h-9 + gap-0.5): the marker moves by this. */
   const STEP = 38;
@@ -27,10 +30,10 @@
 
 <aside class="flex w-56 shrink-0 flex-col">
   <div class="flex items-center gap-2.5 px-4 pt-2 pb-4">
-    <img src="/app.ico" alt="" class="size-8 rounded-lg" />
+    <img src="/app.ico" alt="" class="size-8 rounded-lg shadow-[0_0_0_1px_rgb(255_255_255/0.1),0_10px_24px_-14px_var(--accent)]" />
     <div class="min-w-0">
       <p class="font-display text-[19px] leading-none font-bold tracking-wide uppercase">TZ-VI <span class="text-accent-strong">Launcher</span></p>
-      <p class="mt-0.5 text-[10px] font-bold tracking-[0.14em] text-faint uppercase">Version {app.status?.version ?? ""}</p>
+      <button type="button" class="mt-1 text-[10px] font-bold tracking-[0.14em] text-faint uppercase hover:text-fg" onclick={() => app.open("about")}>Version {app.status?.version ?? ""}</button>
     </div>
   </div>
   <div class="mx-4 mb-3 h-px bg-line"></div>
@@ -52,9 +55,11 @@
         type="button"
         aria-current={on ? "page" : undefined}
         onclick={() => app.open(item.route)}
-        class="group relative flex h-9 items-center gap-3 rounded-md px-3 text-[11.5px] font-bold tracking-[0.1em] uppercase transition-colors duration-200 {on ? 'text-fg' : 'text-muted hover:bg-white/4 hover:text-fg'}"
+        class="group relative flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[11.5px] font-bold tracking-[0.1em] uppercase transition-colors duration-200 {on ? 'text-fg' : 'text-muted hover:text-fg'}"
       >
-        <Icon class="size-4 {on ? 'text-accent-strong' : 'text-muted group-hover:text-fg'}" />
+        <span class="grid size-6 place-items-center rounded-md transition-all duration-200 {on ? 'bg-accent/25 text-accent-strong' : 'text-muted group-hover:bg-white/6 group-hover:text-fg'}">
+          <Icon class="size-3.5 transition-transform duration-200 {on ? 'scale-110' : 'group-hover:scale-110'}" />
+        </span>
         <span class="flex-1 text-left">{item.label}</span>
         {#if item.route === "builds" && busy > 0}
           <span class="flex items-center gap-1 rounded bg-accent-soft px-1.5 text-[11px] text-accent-strong"><Download class="size-3 animate-bounce" />{busy}</span>
@@ -64,7 +69,7 @@
   </nav>
 
   <div class="mt-6 flex min-h-0 flex-1 flex-col">
-    <p class="px-4 pb-2 eyebrow">Installed</p>
+    <p class="flex items-center px-4 pb-2 eyebrow"><span class="flex-1">Installed</span><span class="tabular">{app.installs.length}</span></p>
     <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
       {#each app.installs as inst, n (inst.id)}
         {@const current = app.selected?.id === inst.id && app.route === "build"}
@@ -113,8 +118,8 @@
     onclick={() => app.open("system")}
     class="spot m-2 flex items-center gap-2.5 overflow-hidden rounded-lg border border-line bg-card px-3 py-2.5 text-left transition-colors hover:border-line-strong"
   >
-    <span class="relative grid size-7 shrink-0 place-items-center rounded-md bg-white/5">
-      <Cpu class="size-3.5 text-muted" />
+    <span class="icon-well !size-7 !animate-none">
+      <Cpu class="size-3.5" />
       <span
         class="absolute -top-0.5 -right-0.5 size-2 rounded-full {system.worst === 'bad' ? 'bg-bad' : system.worst === 'warn' ? 'bg-warn' : system.worst === 'ok' ? 'bg-ok' : 'bg-surface-3'}"
       ></span>

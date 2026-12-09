@@ -1,6 +1,6 @@
 <script lang="ts">
   import { DropdownMenu } from "bits-ui";
-  import { Play, Square, MoreHorizontal, FolderOpen, FileText, Gauge, Trash2, ArrowUpCircle, Info, ChevronLeft, ExternalLink, Code } from "@lucide/svelte";
+  import { Play, Square, MoreHorizontal, FolderOpen, FileText, Gauge, Trash2, ArrowUpCircle, Info, ChevronLeft, ExternalLink, Code, Puzzle, ScrollText, LifeBuoy } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
   import { toasts } from "$lib/stores/toast.svelte";
@@ -11,7 +11,7 @@
   import Button from "$lib/components/ui/Button.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Segmented from "$lib/components/ui/Segmented.svelte";
-  import { installArt } from "$lib/stores/images.svelte";
+  import { installArt, images } from "$lib/stores/images.svelte";
   import Cover from "$lib/components/ui/Cover.svelte";
   import Confirm from "$lib/components/ui/Confirm.svelte";
 
@@ -29,6 +29,9 @@
   const consoleKind = $derived<ConsoleKind>(inst.prefs.console || app.status?.config.console || "series-s");
   const larp = $derived(isLarp(inst));
   const art = $derived(installArt(inst.id, inst.repo));
+  const artSrc = $derived(images.get(art));
+  /** A square picture (an avatar or logo) sits beside the name, not floating on the art. */
+  let square = $state(false);
 
   $effect(() => {
     if (!running) return;
@@ -53,19 +56,26 @@
   const item = "flex h-8 cursor-default items-center gap-2.5 rounded-md px-2.5 text-[13px] outline-none transition-colors data-highlighted:bg-accent/18 data-disabled:opacity-40";
 </script>
 
-<section class="relative h-64 shrink-0 overflow-hidden">
+<section class="relative h-60 shrink-0 overflow-hidden">
   <!-- The art fades out at the bottom into the stage, so the page runs on under it. -->
   <div class="absolute inset-0 [mask-image:linear-gradient(to_bottom,black_55%,transparent)]">
-    <Cover name={inst.name} {art} title class="ken-burns absolute inset-0" />
+    <Cover name={inst.name} {art} title tile={false} onShape={(w) => (square = !w)} class="ken-burns absolute inset-0" />
   </div>
   <div class="absolute inset-0 bg-linear-to-r from-black/75 via-black/20 to-transparent"></div>
   <div class="absolute inset-x-0 bottom-0 h-28 bg-linear-to-t from-[var(--stage)] to-transparent"></div>
+  <span class="shine-once"></span>
 
   <button type="button" onclick={() => app.open("library")} class="press group absolute top-4 left-6 flex items-center gap-1 rounded-md border border-white/12 bg-black/50 py-1 pr-3 pl-2 text-[10.5px] font-bold tracking-[0.1em] text-white/80 uppercase backdrop-blur-md transition-colors hover:bg-black/45 hover:text-white">
-    <ChevronLeft class="size-3.5 transition-transform duration-300 group-hover:-translate-x-0.5" />Library
+    <ChevronLeft class="size-3.5 transition-transform duration-300 group-hover:-translate-x-0.5" />Play
   </button>
 
   <div class="relative flex h-full items-end gap-5 px-8 pb-5">
+    {#if square && artSrc}
+      <div class="relative size-[92px] shrink-0 animate-[rise_600ms_var(--ease-out)_both] overflow-hidden rounded-2xl shadow-[0_18px_40px_-14px_rgb(0_0_0/0.9)] ring-1 ring-white/20">
+        <img src={artSrc} alt="" class="size-full object-cover" />
+        <div class="absolute inset-0 bg-linear-to-tr from-black/20 via-transparent to-white/12"></div>
+      </div>
+    {/if}
     <div class="min-w-0 flex-1 animate-[rise_600ms_var(--ease-out)_both]">
       <div class="flex flex-wrap items-center gap-2">
         {#if running}<Badge tone="ok"><span class="live-dot size-1.5 rounded-full bg-ok"></span>Running {duration(now - (app.status?.started ?? now))}</Badge>{/if}
@@ -76,7 +86,7 @@
         {/if}
         {#if inst.kind === "source"}<Badge><Code class="size-3" />Built from source</Badge>{/if}
       </div>
-      <h1 class="mt-2 truncate font-display text-[60px] leading-[0.9] font-bold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgb(0_0_0/0.6)]">{inst.name}</h1>
+      <h1 class="mt-2 truncate font-display text-[54px] leading-[0.9] font-bold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgb(0_0_0/0.6)]">{inst.name}</h1>
       <p class="mt-2 flex items-center gap-2 text-sm text-white/70">
         <span>{inst.version}</span><span class="text-white/30">·</span>
         <button type="button" class="flex items-center gap-1 hover:text-white" onclick={() => void app.run(() => api.openUrl(`https://github.com/${inst.repo}`))}>
@@ -121,12 +131,20 @@
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="end" sideOffset={6} class="z-50 w-64 rounded-lg glass-pop p-1 animate-pop-in">
+            {#if larp || inst.mods.length}
+              <DropdownMenu.Item class={item} disabled={running || otherRunning} onSelect={() => void app.play(inst.id, true)}><Puzzle class="size-4 text-muted" />Play without mods</DropdownMenu.Item>
+              <DropdownMenu.Separator class="my-1 h-px bg-line" />
+            {/if}
             <DropdownMenu.Item class={item} onSelect={() => void app.run(() => api.openBuild(inst.id, "app"))}><FolderOpen class="size-4 text-muted" />Open the build's folder</DropdownMenu.Item>
             <DropdownMenu.Item class={item} onSelect={() => void app.run(() => api.openBuild(inst.id, "logs"))}><FileText class="size-4 text-muted" />Open its logs</DropdownMenu.Item>
             {#if inst.kind === "source"}
               <DropdownMenu.Item class={item} onSelect={() => void app.run(() => api.openBuild(inst.id, "src"))}><Code class="size-4 text-muted" />Open its source</DropdownMenu.Item>
             {/if}
             <DropdownMenu.Item class={item} onSelect={() => app.showDetails(inst.id)}><Info class="size-4 text-muted" />Releases and updates</DropdownMenu.Item>
+            {#if inst.kind === "release"}
+              <DropdownMenu.Item class={item} onSelect={() => void app.showNotes(inst.id)}><ScrollText class="size-4 text-muted" />Release notes</DropdownMenu.Item>
+            {/if}
+            <DropdownMenu.Item class={item} onSelect={() => app.open("crash")}><LifeBuoy class="size-4 text-muted" />Crash helper</DropdownMenu.Item>
             {#if larp}
               <DropdownMenu.Separator class="my-1 h-px bg-line" />
               <DropdownMenu.Item

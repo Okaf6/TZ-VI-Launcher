@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-settings-pack"
+description = "Enables the save_settings_pack command without any pre-configured scope."
+commands.allow = ["save_settings_pack"]
+
+[[permission]]
+identifier = "deny-save-settings-pack"
+description = "Denies the save_settings_pack command without any pre-configured scope."
+commands.deny = ["save_settings_pack"]

@@ -16,6 +16,13 @@ export interface Config {
   save_dir: string;
 }
 
+/** A saved setup, kept under the launcher's data folder. */
+export interface SettingsPack {
+  name: string;
+  saved: number;
+  builds: number;
+}
+
 export interface Status {
   version: string;
   config: Config;
@@ -182,6 +189,14 @@ export interface FpsStats {
   /** "log": the build's report lines (lows from its frame times); "window": its window
    *  title once a second. Empty for sessions recorded before this was kept. */
   from: string;
+  /** Newer sessions only. */
+  min?: number | null;
+  /** Share 0..1 of readings under 30 fps. */
+  under30?: number | null;
+  draws?: number | null;
+  p99_ms?: number | null;
+  /** [seconds since 1970, fps], at most 240 points. */
+  timeline?: [number, number][];
 }
 
 export interface Session {
@@ -198,10 +213,18 @@ export interface Session {
   errors: string[];
 }
 
+export interface LogSource {
+  /** "game", or a path under the build such as `mods/ViceHook.log`. */
+  id: string;
+  name: string;
+  kind: "game" | "mod";
+}
+
 export interface LogTail {
   path: string;
   text: string;
   fps: number | null;
+  sources: LogSource[];
 }
 
 export interface Check {
@@ -405,7 +428,7 @@ export interface SaveSlot {
 }
 
 export interface SaveInfo {
-  /** A built-in save's id, or "backup:<folder>". */
+  /** A built-in save's id, "kept:<folder>", or "backup:<folder>". */
   id: string;
   name: string;
   about: string;
@@ -414,12 +437,123 @@ export interface SaveInfo {
   slots: SaveSlot[];
   size: number;
   at: number;
+  /** A kept save's picture, as a data: URL. */
+  picture?: string | null;
 }
 
 export interface SavesView {
   builtin: SaveInfo[];
+  /** Saves the player kept from a build. */
+  kept: SaveInfo[];
   backups: SaveInfo[];
   target: string;
   custom: string;
   current: SaveSlot[];
+}
+
+export interface ModProfile {
+  name: string;
+  /** `place:name` of each file that is on, lowercase. */
+  on: string[];
+}
+
+export interface ModProfiles {
+  /** The profile last put in place, while the files still match it. */
+  active: string | null;
+  profiles: ModProfile[];
+}
+
+export interface Binding {
+  key: string;
+  group: string;
+  label: string;
+  about: string;
+  /** What the file binds, or larp's built-in key when it binds nothing (`set` false). */
+  value: string;
+  set: boolean;
+  classic: string;
+}
+
+export interface ControlOption {
+  key: string;
+  label: string;
+  about: string;
+  kind: "bool" | "number";
+  value: string;
+  default: string;
+  min: number;
+  max: number;
+}
+
+export interface ControlsFile {
+  supported: boolean;
+  path: string;
+  profile: "classic" | "modern" | "custom";
+  bindings: Binding[];
+  options: ControlOption[];
+  keys: string[];
+}
+
+export interface CrashEntry {
+  time: number;
+  source: "larp" | "game";
+  title: string;
+  text: string;
+}
+
+export interface SaveSource {
+  path: string;
+  label: string;
+  slots: SaveSlot[];
+  at: number;
+}
+
+export interface ShaderStatus {
+  kind: "preload" | "larp" | "none";
+  exe: string;
+  prepared: boolean;
+  prepared_at: number;
+  pipelines: number;
+  bytes: number;
+}
+
+export interface ReleaseNote {
+  key: string;
+  kind: "launcher" | "build";
+  build: string;
+  title: string;
+  repo: string;
+  tag: string;
+  name: string;
+  published: string;
+  body: string;
+  url: string;
+  installed: boolean;
+}
+
+/** One part of a build's or the launcher's folder (`disk.rs`). */
+export interface DiskPart {
+  key: string;
+  label: string;
+  about: string;
+  bytes: number;
+  files: number;
+  /** The clean button's label; empty when this part is not cleaned here. */
+  clean: string;
+}
+
+export interface BuildUsage {
+  id: string;
+  name: string;
+  bytes: number;
+  parts: DiskPart[];
+}
+
+export interface DiskReport {
+  bytes: number;
+  free: number | null;
+  capacity: number | null;
+  builds: BuildUsage[];
+  launcher: DiskPart[];
+  cleanable: number;
 }

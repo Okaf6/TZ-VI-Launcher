@@ -1,7 +1,16 @@
 // One typed function per Rust command. Nothing else in the app calls `invoke`.
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { commandDone } from "$lib/stores/changes.svelte";
+
+/** Every call goes through here: a command that changed data tells the pages that show it. */
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const out = await tauriInvoke<T>(cmd, args);
+  commandDone(cmd);
+  return out;
+}
 import type {
   SavesView,
+  DiskReport,
   Accent,
   BuildMods,
   BuildOption,
@@ -23,8 +32,15 @@ import type {
   Readme,
   Session,
   Status,
+  SettingsPack,
   SystemInfo,
   Toolchain,
+  ModProfiles,
+  ControlsFile,
+  CrashEntry,
+  SaveSource,
+  ShaderStatus,
+  ReleaseNote,
 } from "$lib/types";
 
 /** The Rust side reports errors as plain strings. */
@@ -67,10 +83,26 @@ export const api = {
   chooseGame: () => invoke<Status>("choose_game"),
   saves: (build: string | null) => invoke<SavesView>("saves_list", { build }),
   saveApply: (save: string, build: string | null) => invoke<SavesView>("save_apply", { save, build }),
+  saveKeep: (name: string, build: string | null) => invoke<SavesView>("save_keep", { name, build }),
+  saveForget: (save: string, build: string | null) => invoke<SavesView>("save_forget", { save, build }),
   chooseSaveDir: (build: string | null) => invoke<SavesView>("choose_save_dir", { build }),
   resetSaveDir: (build: string | null) => invoke<SavesView>("reset_save_dir", { build }),
-  openSaves: (build: string | null, what?: "backups") => invoke<void>("open_saves", { build, what: what ?? null }),
+  saveRename: (save: string, name: string, build: string | null) => invoke<SavesView>("save_rename", { save, name, build }),
+  /** Asks where to write the zip; false when the player cancelled. */
+  saveExport: (save: string, build: string | null) => invoke<boolean>("save_export", { save, build }),
+  saveImportZip: (build: string | null) => invoke<SavesView>("save_import_zip", { build }),
+  saveImportDir: (build: string | null) => invoke<SavesView>("save_import_dir", { build }),
+  saveSources: () => invoke<SaveSource[]>("save_sources"),
+  saveImportSource: (path: string, build: string | null) => invoke<SavesView>("save_import_source", { path, build }),
+  savePicture: (save: string, clear: boolean, build: string | null) => invoke<SavesView>("save_picture", { save, clear, build }),
+  openSaves: (build: string | null, what?: string | null) => invoke<void>("open_saves", { build, what: what ?? null }),
   setChoices: (choices: Choices) => invoke<Status>("set_choices", { choices }),
+  settingsPacks: () => invoke<SettingsPack[]>("settings_packs"),
+  saveSettingsPack: (name: string) => invoke<SettingsPack[]>("save_settings_pack", { name }),
+  deleteSettingsPack: (name: string) => invoke<SettingsPack[]>("delete_settings_pack", { name }),
+  loadSettingsPack: (name: string) => invoke<{ status: Status; note: string }>("load_settings_pack", { name }),
+  exportSettingsPack: (name: string) => invoke<boolean>("export_settings_pack", { name }),
+  importSettingsPack: () => invoke<{ status: Status; note: string } | null>("import_settings_pack"),
   openRoot: () => invoke<void>("open_root"),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
   checkUpdate: () => invoke<LauncherUpdate>("check_update"),
@@ -103,11 +135,11 @@ export const api = {
   portwatchMods: (force = false) => invoke<PwMods>("portwatch_mods", { force }),
 
   // play
-  play: (id: string) => invoke<Status>("play", { id }),
+  play: (id: string, noMods = false) => invoke<Status>("play", { id, noMods }),
   stop: () => invoke<Status>("stop"),
   runScript: (id: string, script: string) => invoke<void>("run_script", { id, script }),
   nvProfile: (id: string, mb: 1024 | 2048) => invoke<void>("nv_profile", { id, mb }),
-  logTail: (id: string) => invoke<LogTail>("log_tail", { id }),
+  logTail: (id: string, source?: string | null) => invoke<LogTail>("log_tail", { id, source: source ?? null }),
   openBuild: (id: string, what: "app" | "logs" | "src" | "mods" | "scripts") => invoke<void>("open_build", { id, what }),
   openGameDir: () => invoke<void>("open_game_dir"),
   readme: (id: string) => invoke<Readme | null>("build_readme", { id }),
@@ -122,7 +154,29 @@ export const api = {
   modSettings: (id: string, modId: string) => invoke<ModSetting[]>("mod_settings", { id, modId }),
   saveModSetting: (id: string, modId: string, rel: string, text: string) => invoke<void>("save_mod_setting", { id, modId, rel, text }),
 
+  modProfiles: (id: string) => invoke<ModProfiles>("mod_profiles", { id }),
+  saveModProfile: (id: string, name: string) => invoke<ModProfiles>("save_mod_profile", { id, name }),
+  applyModProfile: (id: string, name: string) => invoke<ModProfiles>("apply_mod_profile", { id, name }),
+  deleteModProfile: (id: string, name: string) => invoke<ModProfiles>("delete_mod_profile", { id, name }),
+  setAllMods: (id: string, on: boolean) => invoke<BuildMods>("set_all_mods", { id, on }),
+
+  // controls, crashes, shaders, release notes
+  controls: (id: string) => invoke<ControlsFile>("controls_get", { id }),
+  saveControls: (id: string, bindings: Record<string, string>, options: Record<string, string>) => invoke<ControlsFile>("controls_save", { id, bindings, options }),
+  controlsPreset: (id: string, preset: "classic" | "modern") => invoke<ControlsFile>("controls_preset", { id, preset }),
+  crashReport: (id: string) => invoke<CrashEntry[]>("crash_report", { id }),
+  shaderStatus: (id: string) => invoke<ShaderStatus>("shader_status", { id }),
+  shaderPrepare: (id: string) => invoke<string>("shader_prepare", { id }),
+  shaderClear: (id: string) => invoke<ShaderStatus>("shader_clear", { id }),
+  notesPending: () => invoke<ReleaseNote[]>("notes_pending"),
+  notesSeen: (keys: string[]) => invoke<void>("notes_seen", { keys }),
+  releaseNotes: (id: string | null, force = false) => invoke<ReleaseNote[]>("release_notes", { id, force }),
+
   // sessions
   sessions: () => invoke<Session[]>("sessions"),
   clearSessions: () => invoke<void>("clear_sessions"),
+  deleteSession: (build: string, started: number) => invoke<void>("delete_session", { build, started }),
+  /** With `quick`, the last measured report (null if none yet) without measuring. */
+  diskUsage: (quick = false) => invoke<DiskReport | null>("disk_usage", { quick }),
+  diskClean: (build: string | null, part: string) => invoke<DiskReport>("disk_clean", { build, part }),
 };
