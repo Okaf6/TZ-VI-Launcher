@@ -11,7 +11,7 @@
   import Button from "$lib/components/ui/Button.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Segmented from "$lib/components/ui/Segmented.svelte";
-  import { images, installArt } from "$lib/stores/images.svelte";
+  import { installArt } from "$lib/stores/images.svelte";
   import Cover from "$lib/components/ui/Cover.svelte";
   import Confirm from "$lib/components/ui/Confirm.svelte";
 
@@ -29,7 +29,6 @@
   const consoleKind = $derived<ConsoleKind>(inst.prefs.console || app.status?.config.console || "series-s");
   const larp = $derived(isLarp(inst));
   const art = $derived(installArt(inst.id, inst.repo));
-  const face = $derived(images.get(art));
 
   $effect(() => {
     if (!running) return;
@@ -51,25 +50,25 @@
     app.open("library");
   }
 
-  const item = "flex h-8 cursor-default items-center gap-2.5 rounded px-2.5 text-[13px] outline-none data-highlighted:bg-surface-3 data-disabled:opacity-40";
+  const item = "flex h-8 cursor-default items-center gap-2.5 rounded-md px-2.5 text-[13px] outline-none transition-colors data-highlighted:bg-accent/18 data-disabled:opacity-40";
 </script>
 
-<section class="relative h-60 shrink-0 overflow-hidden">
-  <Cover name={inst.name} {art} title class="absolute inset-0" />
-  <div class="absolute inset-0 bg-linear-to-t from-bg via-bg/55 to-black/10"></div>
-  <div class="absolute inset-0 bg-linear-to-r from-black/50 to-transparent"></div>
+<section class="relative h-64 shrink-0 overflow-hidden">
+  <!-- The art fades out at the bottom into the stage, so the page runs on under it. -->
+  <div class="absolute inset-0 [mask-image:linear-gradient(to_bottom,black_55%,transparent)]">
+    <Cover name={inst.name} {art} title class="ken-burns absolute inset-0" />
+  </div>
+  <div class="absolute inset-0 bg-linear-to-r from-black/75 via-black/20 to-transparent"></div>
+  <div class="absolute inset-x-0 bottom-0 h-28 bg-linear-to-t from-[var(--stage)] to-transparent"></div>
 
-  <button type="button" onclick={() => app.open("library")} class="absolute top-4 left-6 flex items-center gap-1 rounded-md bg-black/25 px-2 py-1 text-xs text-white/75 backdrop-blur hover:text-white">
-    <ChevronLeft class="size-3.5" />Library
+  <button type="button" onclick={() => app.open("library")} class="press group absolute top-4 left-6 flex items-center gap-1 rounded-md border border-white/12 bg-black/50 py-1 pr-3 pl-2 text-[10.5px] font-bold tracking-[0.1em] text-white/80 uppercase backdrop-blur-md transition-colors hover:bg-black/45 hover:text-white">
+    <ChevronLeft class="size-3.5 transition-transform duration-300 group-hover:-translate-x-0.5" />Library
   </button>
 
-  <div class="relative flex h-full items-end gap-5 px-8 pb-6">
-    {#if face}
-      <img src={face} alt="" class="size-24 shrink-0 rounded-2xl object-cover shadow-2xl ring-1 shadow-black/60 ring-white/15" />
-    {/if}
-    <div class="min-w-0 flex-1">
+  <div class="relative flex h-full items-end gap-5 px-8 pb-5">
+    <div class="min-w-0 flex-1 animate-[rise_600ms_var(--ease-out)_both]">
       <div class="flex flex-wrap items-center gap-2">
-        {#if running}<Badge tone="ok"><span class="size-1.5 animate-pulse rounded-full bg-ok"></span>Running {duration(now - (app.status?.started ?? now))}</Badge>{/if}
+        {#if running}<Badge tone="ok"><span class="live-dot size-1.5 rounded-full bg-ok"></span>Running {duration(now - (app.status?.started ?? now))}</Badge>{/if}
         {#if update?.available}
           <button type="button" onclick={() => app.showDetails(inst.id)} title="Open its releases to update">
             <Badge tone="accent"><ArrowUpCircle class="size-3" />{update.latest} is out</Badge>
@@ -77,7 +76,7 @@
         {/if}
         {#if inst.kind === "source"}<Badge><Code class="size-3" />Built from source</Badge>{/if}
       </div>
-      <h1 class="mt-2 truncate font-display text-[40px] leading-none font-semibold tracking-tight text-white drop-shadow">{inst.name}</h1>
+      <h1 class="mt-2 truncate font-display text-[60px] leading-[0.9] font-bold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgb(0_0_0/0.6)]">{inst.name}</h1>
       <p class="mt-2 flex items-center gap-2 text-sm text-white/70">
         <span>{inst.version}</span><span class="text-white/30">·</span>
         <button type="button" class="flex items-center gap-1 hover:text-white" onclick={() => void app.run(() => api.openUrl(`https://github.com/${inst.repo}`))}>
@@ -86,7 +85,7 @@
       </p>
     </div>
 
-    <div class="flex items-center gap-2.5">
+    <div class="flex items-center gap-2.5 animate-[rise_600ms_var(--ease-out)_160ms_both]">
       <div title="Which console the game thinks it runs on. Series S is lighter on the card.">
         <Segmented
           label="Console"
@@ -101,12 +100,12 @@
       </div>
 
       {#if running}
-        <Button variant="danger" size="lg" class="min-w-36 bg-bg/60! backdrop-blur" onclick={() => void app.stop()}><Square class="size-4" />Stop</Button>
+        <Button variant="danger" size="lg" class="min-w-36 backdrop-blur-md" onclick={() => void app.stop()}><Square class="size-4" />Stop</Button>
       {:else}
         <Button
           variant="primary"
           size="lg"
-          class="min-w-36 shadow-lg shadow-accent/20"
+          class="min-w-36"
           busy={app.starting === inst.id}
           disabled={otherRunning}
           title={otherRunning ? "Another build is running" : undefined}
@@ -117,11 +116,11 @@
       {/if}
 
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger class="grid size-10 place-items-center rounded-md border border-white/10 bg-black/30 text-white/80 backdrop-blur hover:bg-black/45 hover:text-white" aria-label="More">
+        <DropdownMenu.Trigger class="press grid size-10 place-items-center rounded-md border border-white/12 bg-black/50 text-white/80 backdrop-blur-md transition-colors hover:bg-black/45 hover:text-white" aria-label="More">
           <MoreHorizontal class="size-4" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content align="end" sideOffset={6} class="z-50 w-64 rounded-lg border border-line-strong bg-surface p-1 shadow-xl shadow-black/50 animate-fade-in">
+          <DropdownMenu.Content align="end" sideOffset={6} class="z-50 w-64 rounded-lg glass-pop p-1 animate-pop-in">
             <DropdownMenu.Item class={item} onSelect={() => void app.run(() => api.openBuild(inst.id, "app"))}><FolderOpen class="size-4 text-muted" />Open the build's folder</DropdownMenu.Item>
             <DropdownMenu.Item class={item} onSelect={() => void app.run(() => api.openBuild(inst.id, "logs"))}><FileText class="size-4 text-muted" />Open its logs</DropdownMenu.Item>
             {#if inst.kind === "source"}

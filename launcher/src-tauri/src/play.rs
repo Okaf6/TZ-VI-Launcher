@@ -115,6 +115,8 @@ pub struct Status {
     running: Option<String>,
     started: Option<u64>,
     root: String,
+    /// Windows 11's Mica is under the window (see `look.rs`).
+    mica: bool,
 }
 
 fn status_of(state: &AppState) -> Status {
@@ -124,7 +126,7 @@ fn status_of(state: &AppState) -> Status {
         let guard = state.run.lock().unwrap_or_else(|e| e.into_inner());
         (guard.as_ref().map(|r| r.id.clone()), guard.as_ref().map(|r| r.started))
     };
-    Status { version: env!("CARGO_PKG_VERSION").into(), game_ok, running, started, root: crate::root().display().to_string(), config }
+    Status { version: env!("CARGO_PKG_VERSION").into(), game_ok, running, started, root: crate::root().display().to_string(), mica: crate::look::mica(), config }
 }
 
 #[tauri::command]
@@ -252,8 +254,19 @@ fn powershell() -> PathBuf {
     }
 }
 
+/// Off the window's thread: a command that is not async runs on it, and starting a build
+/// reads files, makes links and may ask the system about the card.
 #[tauri::command]
-pub fn play(app: AppHandle, state: tauri::State<AppState>, id: String) -> Result<Status, String> {
+pub async fn play(app: AppHandle, id: String) -> Result<Status, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        play_now(app.clone(), &state, id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn play_now(app: AppHandle, state: &AppState, id: String) -> Result<Status, String> {
     if let Some(other) = running_id(&state) {
         return Err(format!("{other} is still running"));
     }
@@ -349,7 +362,6 @@ pub fn play(app: AppHandle, state: tauri::State<AppState>, id: String) -> Result
         app_dir: app_dir.clone(),
         exe: install.exe.clone(),
     });
-    crate::quiet(true);
     watch(app.clone());
     let _ = app.emit("run", Some(id));
     if c.minimize {
@@ -407,6 +419,7 @@ fn larp_env(cmd: &mut Command, exe: &Path, app_dir: &Path, controls: &str) {
 /// Waits for the game to end (or for Stop), then records the session.
 fn watch(app: AppHandle) {
     std::thread::spawn(move || loop {
+        crate::background_thread();
         std::thread::sleep(Duration::from_millis(800));
         let state = app.state::<AppState>();
         let ended = {
@@ -430,7 +443,6 @@ fn finish(app: &AppHandle, mut run: Run, code: Option<i32>, stopped: bool) {
         crate::kill_tree(extra.id());
         let _ = extra.wait();
     }
-    crate::quiet(false);
     // The game has written its settings for the last time: now the changes made in the
     // launcher while it ran go in.
     let _ = crate::options::apply_pending(&run.id);
@@ -468,8 +480,18 @@ fn finish(app: &AppHandle, mut run: Run, code: Option<i32>, stopped: bool) {
     }
 }
 
+/// Off the window's thread: it waits for the game to end and reads its logs.
 #[tauri::command]
-pub fn stop(app: AppHandle, state: tauri::State<AppState>) -> Status {
+pub async fn stop(app: AppHandle) -> Result<Status, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        stop_now(&app, &state)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+fn stop_now(app: &AppHandle, state: &AppState) -> Status {
     let taken = state.run.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(mut run) = taken {
         crate::kill_tree(run.child.id());
@@ -574,8 +596,13 @@ pub struct LogTail {
     fps: Option<f64>,
 }
 
+/// Off the window's thread: it reads up to 176 KB of logs once a second while a game runs.
 #[tauri::command]
-pub fn log_tail(state: tauri::State<AppState>, id: String) -> LogTail {
+pub async fn log_tail(app: AppHandle, id: String) -> Result<LogTail, String> {
+    tauri::async_runtime::spawn_blocking(move || log_tail_now(&app.state::<AppState>(), id)).await.map_err(|e| e.to_string())
+}
+
+fn log_tail_now(state: &AppState, id: String) -> LogTail {
     let Some(path) = install::valid_id(&id).then(|| newest_log(&state, &id)).flatten() else {
         return LogTail { path: String::new(), text: String::new(), fps: None };
     };

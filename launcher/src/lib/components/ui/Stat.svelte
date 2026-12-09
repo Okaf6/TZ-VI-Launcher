@@ -9,7 +9,7 @@
 </script>
 
 <div class="flex min-w-0 flex-col gap-0.5" title={hint}>
-  <span class="font-display text-xl leading-tight font-semibold tabular">
+  <span class="font-display text-xl leading-tight font-semibold tracking-tight tabular">
     {value}{#if unit && value !== "—"}<span class="ml-0.5 text-xs font-medium text-muted">{unit}</span>{/if}
   </span>
   <span class="truncate text-xs text-muted">{label}</span>

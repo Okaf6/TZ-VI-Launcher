@@ -55,7 +55,7 @@
 <div class="page-glow flex h-full flex-col">
   <div class="flex items-end gap-4 px-8 pt-8 pb-5">
     <div class="flex-1">
-      <h1 class="font-display text-[28px] leading-tight font-semibold">Sessions</h1>
+      <h1 class="page-title">Sessions</h1>
       <p class="mt-1 text-muted">Every time you played: frame rate from the build's log, how long, and how it ended.</p>
     </div>
     {#if sessions?.length}<Button variant="danger" size="sm" onclick={() => (confirmClear = true)}>Clear all</Button>{/if}
@@ -63,20 +63,22 @@
 
   <div class="min-h-0 flex-1 overflow-y-auto px-8 pb-8">
     {#if sessions === null}
-      <div class="h-40 animate-pulse rounded-lg bg-surface"></div>
+      <div class="h-40 skeleton rounded-lg"></div>
     {:else if sessions.length === 0}
       <Empty title="No sessions yet" body="Play a build from the Library. When the game closes, its session shows here." />
     {:else}
-      <div class="mb-7 grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
-        {#each summary as b (b.build)}
-          <div class="panel p-4">
-            <p class="truncate font-display font-semibold">{b.name}</p>
-            <p class="mt-2 font-display text-3xl font-semibold tabular">{num(b.avg)}<span class="ml-1 text-xs font-medium text-muted">fps avg</span></p>
-            <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-3">
-              <div class="h-full rounded-full bg-accent" style:width="{Math.max(4, Math.min(100, ((b.avg ?? 0) / 60) * 100))}%"></div>
+      <div class="mb-7 grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
+        {#each summary as b, k (b.build)}
+          {@const tone = b.avg === null ? "var(--text-faint)" : b.avg >= 30 ? "var(--ok)" : b.avg >= 24 ? "var(--warn)" : "var(--bad)"}
+          <div class="panel stripe rise p-4 pl-5" style="--i: {k}; --tone: {tone}">
+            <p class="truncate font-display text-[17px] leading-tight font-bold tracking-wide uppercase">{b.name}</p>
+            <p class="mt-2 num text-[34px] leading-none">{num(b.avg)}<span class="ml-1.5 eyebrow">fps avg</span></p>
+            <div class="meter mt-3">
+              <div class="absolute inset-y-0 left-0" style:width="{Math.max(4, Math.min(100, ((b.avg ?? 0) / 60) * 100))}%" style:background={tone}></div>
+              <div class="absolute inset-y-0 left-1/2 w-px bg-white/30"></div>
             </div>
             <p class="mt-2 text-xs text-muted">
-              1 % low {num(b.low1)} · {b.count} sessions · {duration(b.played)}{b.crashes ? ` · ${b.crashes} crashed` : ""}
+              1% low {num(b.low1)} · {b.count} {b.count === 1 ? "session" : "sessions"} · {duration(b.played)}{b.crashes ? ` · ${b.crashes} crashed` : ""}
             </p>
           </div>
         {/each}
@@ -93,8 +95,10 @@
           />
         {/if}
       </div>
-      <div class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-3">
-        {#each shown as s (s.started)}<SessionRow {s} showName={filter === "all"} />{/each}
+      <div class="panel overflow-hidden p-0!">
+        <div class="flex flex-col divide-y divide-line">
+          {#each shown as s, k (s.started)}<SessionRow bare {s} i={k + summary.length} showName={filter === "all"} />{/each}
+        </div>
       </div>
     {/if}
   </div>

@@ -21,7 +21,7 @@
 <div class="page-glow h-full overflow-y-auto px-8 pt-8 pb-10">
   <div class="mb-6 flex items-end gap-4">
     <div class="flex-1">
-      <h1 class="font-display text-[28px] leading-tight font-semibold">System</h1>
+      <h1 class="page-title">System</h1>
       <p class="mt-1 text-muted">What this PC has, against what the builds need.</p>
     </div>
     <Button variant="ghost" busy={system.loading} onclick={() => void load()}><RefreshCw class="size-3.5" />Check again</Button>
@@ -30,11 +30,11 @@
   {#if error}
     <Empty title="Could not read the PC" body={error} tone="bad" />
   {:else if !system.info}
-    <div class="h-48 animate-pulse rounded-lg bg-surface"></div>
+    <div class="h-48 skeleton rounded-lg"></div>
   {:else}
     {@const i = system.info}
-    <section class="mb-7 panel p-5">
-      <p class="font-display text-lg font-semibold">{i.verdict}</p>
+    <section class="panel stripe mb-7 p-5" style:--tone={system.worst === "bad" ? "var(--bad)" : system.worst === "warn" ? "var(--warn)" : "var(--ok)"}>
+      <p class="font-display text-[21px] leading-tight font-bold tracking-wide uppercase">{i.verdict}</p>
       <div class="mt-5 grid grid-cols-4 gap-6">
         <Stat value={i.vram_gb.toFixed(1)} unit="GB" label="Video memory" />
         <Stat value={i.ram_gb.toFixed(0)} unit="GB" label="RAM" />
@@ -43,9 +43,9 @@
       </div>
     </section>
 
-    <section class="mb-7 grid grid-cols-2 gap-x-8 gap-y-3 text-[13px]">
+    <section class="panel mb-7 grid grid-cols-2 gap-x-8 px-5 text-[13px]">
       {#each [["Graphics card", i.gpu], ["Driver", i.driver], ["Processor", i.cpu], ["Windows", i.os], ["AVX2", i.avx2 ? "Yes" : "No"]] as [k, v] (k)}
-        <div class="flex justify-between gap-4 border-b border-line pb-2"><span class="text-muted">{k}</span><span class="truncate text-right selectable">{v}</span></div>
+        <div class="flex justify-between gap-4 border-b border-line py-2.5"><span class="text-muted">{k}</span><span class="truncate text-right selectable">{v}</span></div>
       {/each}
     </section>
 
@@ -66,7 +66,7 @@
 
     {#if system.tools && (!system.tools.cargo || !system.tools.msvc)}
       <section class="mb-7 panel border-warn/40 p-5">
-        <p class="font-display text-lg font-semibold">This PC cannot build a project from source yet</p>
+        <p class="font-display text-[21px] leading-tight font-bold tracking-wide uppercase">This PC cannot build a project from source yet</p>
         <p class="mt-1 max-w-2xl text-muted">Release zips still install. A build with no Windows file needs Rust and the C++ tools. Download both from their official pages, then check again.</p>
         <div class="mt-4 flex flex-wrap gap-2">
           {#if !system.tools.cargo}

@@ -29,8 +29,10 @@
 
   const m = $derived(modeOf(entry.pw, portwatch.rt));
   const why = $derived(blocked(portwatch.data, entry));
-  const installed = $derived(app.installs.find((i) => i.id === entry.key) ?? null);
-  const busy = $derived(jobs.running(entry.key));
+  const installed = $derived(app.installFor(entry.key, entry.repo));
+  /** The folder it goes in: the existing install's, so an update never makes a second copy. */
+  const id = $derived(installed?.id ?? entry.key);
+  const busy = $derived(jobs.running(id));
   const data = $derived(gh?.data ?? null);
   const usable = $derived((data?.releases ?? []).filter((r) => r.assets.some(windowsAsset)).slice(0, 3));
   const features = $derived(Object.entries(entry.pw?.features ?? {}).filter((x): x is [string, number] => typeof x[1] === "number"));
@@ -53,15 +55,15 @@
   async function install(r: Release, a: Asset) {
     if (!entry.repo) return;
     const ok = await app.run(() =>
-      api.installRelease({ id: entry.key, name: entry.name, repo: entry.repo ?? "", tag: r.tag, asset: a.name, url: a.url, size: a.size, digest: a.digest ?? "" }),
+      api.installRelease({ id, name: entry.name, repo: entry.repo ?? "", tag: r.tag, asset: a.name, url: a.url, size: a.size, digest: a.digest ?? "" }),
     );
-    if (ok !== null) jobs.begin(entry.key, `Downloading ${a.name}`, a.size);
+    if (ok !== null) jobs.begin(id, `Downloading ${a.name}`, a.size);
   }
 
   async function build(branch: string) {
     if (!entry.repo) return;
-    const ok = await app.run(() => api.buildSource(entry.key, entry.name, entry.repo ?? "", branch));
-    if (ok !== null) jobs.begin(entry.key, "Getting the source");
+    const ok = await app.run(() => api.buildSource(id, entry.name, entry.repo ?? "", branch));
+    if (ok !== null) jobs.begin(id, "Getting the source");
   }
 </script>
 
@@ -90,11 +92,11 @@
       {#each entry.effort?.gpu ?? [] as g (g)}<Badge>{g}</Badge>{/each}
     </div>
 
-    {#if entry.effort?.summary ?? entry.featured}
-      <p class="max-w-2xl text-muted selectable">{entry.effort?.summary ?? entry.featured}</p>
+    {#if entry.effort?.summary}
+      <p class="max-w-2xl text-muted selectable">{entry.effort.summary}</p>
     {/if}
 
-    <JobCard id={entry.key} />
+    <JobCard {id} />
 
     <section>
       <h3 class="mb-3 eyebrow">Players' numbers · ray tracing {portwatch.rt}</h3>
@@ -122,7 +124,7 @@
             {#each features as [k, v] (k)}
               <div class="grid grid-cols-[96px_1fr_28px] items-center gap-2.5 text-xs">
                 <span class="text-muted">{FEATURE_NAMES[k] ?? k}</span>
-                <span class="h-1.5 overflow-hidden rounded-full bg-surface-3"><span class="block h-full rounded-full bg-accent" style:width="{Math.round(v * 100)}%"></span></span>
+                <span class="meter"><span class="absolute inset-y-0 left-0 bg-accent" style:width="{Math.round(v * 100)}%"></span></span>
                 <span class="text-right tabular">{Math.round(v * 100)}</span>
               </div>
             {:else}
@@ -183,7 +185,7 @@
       {:else if !entry.repo}
         <Empty title="No public source" />
       {:else if ghLoading && !gh}
-        <div class="h-24 animate-pulse rounded-lg bg-surface"></div>
+        <div class="h-24 skeleton rounded-lg"></div>
       {:else if !data}
         <Empty title="GitHub did not answer" body={gh?.error ?? "Check the connection and ask again."} tone="bad" />
       {:else if data.status === 451}

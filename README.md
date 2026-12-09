@@ -16,6 +16,28 @@ Get `TZ-VI.Launcher_<version>_x64-setup.exe` (installer) or `TZ-VI.Launcher.exe`
 from [Releases](https://github.com/Okaf6/TZ-VI-Launcher/releases). The launcher checks this
 page for newer versions and can update itself from the sidebar or Settings.
 
+## The window
+
+<p><img src="docs/screens/library.png" alt="Library, with the build you play" width="880"></p>
+
+<p><img src="docs/screens/build.png" alt="A build's page: its picture, PortWatch's numbers, and your own sessions" width="880"></p>
+
+<p><img src="docs/screens/builds.png" alt="Every build PortWatch tracks" width="880"></p>
+
+<p><img src="docs/screens/mods.png" alt="PortWatch's mods" width="880"></p>
+
+<p><img src="docs/screens/sessions.png" alt="Sessions and their frame rates" width="880"></p>
+
+<p><img src="docs/screens/portwatch.png" alt="PortWatch's scores" width="880"></p>
+
+<p><img src="docs/screens/system.png" alt="What this PC has" width="880"></p>
+
+<p><img src="docs/screens/build-settings.png" alt="A build's picture settings" width="880"></p>
+
+<p><img src="docs/screens/build-mods.png" alt="Mods installed for one build" width="880"></p>
+
+<p><img src="docs/screens/build-readme.png" alt="The build's own read me" width="880"></p>
+
 ## Requirements
 
 - Windows 10 or 11, 64-bit, with Microsoft Edge WebView2 (built into Windows 11; the installer
@@ -54,10 +76,10 @@ page for newer versions and can update itself from the sidebar or Settings.
 ## Builds it knows
 
 Everything on PortWatch's list, for example
+[LarpCity](https://github.com/larpcity/larp),
 [larp-amd](https://github.com/iceboerg00/larp-amd) (iceboerg00),
 [larp](https://github.com/gamingwithhomie/larp) (gamingwithhomie) and
-[victory-bogdy](https://github.com/ByBogdy/victory-bogdy), plus
-[LarpCity](https://github.com/larpcity/larp). Each is its own project with its own license and
+[victory-bogdy](https://github.com/ByBogdy/victory-bogdy). Each is its own project with its own license and
 authors; the launcher only downloads what they publish.
 
 Stats are PortWatch's, from players' reports, refreshed every 3 hours.

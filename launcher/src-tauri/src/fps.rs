@@ -279,6 +279,7 @@ impl Watch {
         let samples = Arc::new(Mutex::new(Vec::new()));
         let (s, out) = (stop.clone(), samples.clone());
         std::thread::spawn(move || {
+            crate::background_thread();
             let root = root.to_string_lossy().to_lowercase();
             let mut ours: HashMap<u32, bool> = HashMap::new();
             while !s.load(Ordering::Relaxed) {

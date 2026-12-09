@@ -183,7 +183,7 @@
   </div>
 
   {#if loading && !view}
-    <div class="panel h-32 animate-pulse"></div>
+    <div class="skeleton h-32 rounded-2xl"></div>
   {:else if missing || !view}
     <div class="panel px-5 py-4 text-muted">Play this build once. It writes these settings, and they show here after that.</div>
   {:else}

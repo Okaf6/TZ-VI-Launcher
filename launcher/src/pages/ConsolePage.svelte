@@ -66,13 +66,13 @@
 <div class="page-glow flex h-full flex-col">
   <div class="flex items-end gap-3 px-8 pt-8 pb-4">
     <div class="flex-1">
-      <h1 class="font-display text-[28px] leading-tight font-semibold">Console</h1>
+      <h1 class="page-title">Console</h1>
       <p class="mt-1 truncate text-muted selectable">{tail?.path || "The newest log of the build."}</p>
     </div>
     {#if app.installs.length}
       <Select class="w-52" label="Build" bind:value={build} options={app.installs.map((i) => ({ value: i.id, label: i.name }))} />
     {/if}
-    <label class="flex h-8 w-56 items-center gap-2 rounded-md border border-line bg-surface-2 px-2.5 focus-within:border-accent">
+    <label class="field w-56">
       <Search class="size-3.5 text-faint" />
       <input bind:value={filter} placeholder="Filter lines" class="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint" />
     </label>
@@ -84,7 +84,7 @@
     {:else if !tail?.text}
       <Empty title="No log yet" body="This build has not written a log. Play it once." />
     {:else}
-      <pre bind:this={box} class="panel h-full overflow-auto p-4 font-mono text-[11.5px] leading-relaxed selectable">{#each lines as line, i (i)}{@const p = paint(line)}{#if p.tag}<span class="font-semibold {p.cls}">{p.tag}</span><span class="text-faint">  </span><span class={p.cls === "text-bad" || p.cls === "text-warn" ? p.cls : "text-muted"}>{p.rest}</span>{:else}<span class={p.cls}>{p.rest}</span>{/if}{"\n"}{/each}</pre>
+      <pre bind:this={box} class="panel h-full overflow-auto bg-[#09090c]! p-4 font-mono text-[12px] leading-[1.65] shadow-[inset_0_1px_0_rgb(255_255_255/0.04)] selectable">{#each lines as line, i (i)}{@const p = paint(line)}{#if p.tag}<span class="inline-block w-28 font-semibold {p.cls}">{p.tag}</span><span class={p.cls === "text-bad" || p.cls === "text-warn" ? p.cls : "text-muted"}>{p.rest}</span>{:else}<span class={p.cls}>{p.rest}</span>{/if}{"\n"}{/each}</pre>
     {/if}
   </div>
 </div>

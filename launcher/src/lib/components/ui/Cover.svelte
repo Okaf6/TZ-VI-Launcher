@@ -68,21 +68,25 @@
   </svg>
   {#if src}
     <!-- The PortWatch picture: blurred as the backdrop; sharp, fading in from the right, on wide art. -->
-    <img {src} alt="" class="absolute inset-0 size-full scale-150 object-cover opacity-50 blur-3xl saturate-150" />
+    <!-- Wide art is blurred behind itself. A square logo keeps the painted gradient, or the blur turns the banner into mud. -->
+    <img {src} alt="" class="absolute inset-0 size-full scale-150 object-cover blur-3xl saturate-150 transition-opacity duration-500 {title && wide === false ? 'opacity-0' : 'opacity-40'}" />
     {#if title}
       {#if wide !== false}
         <img {src} alt="" onload={measure} class="cover-fade absolute inset-y-0 right-0 h-full w-auto max-w-[75%] object-cover transition-opacity duration-300 {wide ? 'opacity-100' : 'opacity-0'}" />
       {:else}
-        <div class="absolute top-1/2 right-[6%] aspect-square h-[58%] max-h-44 -translate-y-1/2 rotate-3 overflow-hidden rounded-2xl shadow-[0_20px_60px_-10px_rgba(0,0,0,0.7)] ring-1 ring-white/15 animate-fade-in">
-          <img {src} alt="" class="size-full object-cover" />
-          <div class="absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/10"></div>
+        <div class="absolute top-1/2 right-[8%] aspect-square h-[52%] max-h-40 -translate-y-1/2 animate-fade-in">
+          <div class="absolute -inset-8 rounded-full opacity-70 blur-2xl" style:background="hsl({hue} 75% 52% / 0.55)"></div>
+          <div class="relative size-full overflow-hidden rounded-2xl shadow-[0_22px_50px_-14px_rgb(0_0_0/0.85)] ring-1 ring-white/25">
+            <img {src} alt="" class="size-full object-cover" />
+            <div class="absolute inset-0 bg-linear-to-tr from-black/20 via-transparent to-white/15"></div>
+          </div>
         </div>
       {/if}
     {:else}
       <img {src} alt="" class="absolute inset-0 size-full object-cover" />
     {/if}
   {/if}
-  <div class="absolute inset-0 bg-[radial-gradient(transparent_40%,rgba(0,0,0,0.45))]"></div>
+  <div class="absolute inset-0 bg-[radial-gradient(transparent_46%,rgba(0,0,0,0.38))]"></div>
   {#if src}
     <!-- no initials over a real picture -->
   {:else if title}

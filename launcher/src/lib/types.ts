@@ -23,6 +23,8 @@ export interface Status {
   running: string | null;
   started: number | null;
   root: string;
+  /** Windows 11 draws Mica under the window. */
+  mica: boolean;
 }
 
 export interface BuildPrefs {
@@ -37,6 +39,8 @@ export interface ModRecord {
   files: string[];
   chained: string | null;
   installed: number;
+  /** For mods from PortWatch's list. */
+  name?: string | null;
 }
 
 export interface Install {
@@ -375,7 +379,6 @@ export interface Entry {
   repo: string | null;
   pw: PwBuild | null;
   effort: Effort | null;
-  featured?: string;
 }
 
 export interface ModSetting {

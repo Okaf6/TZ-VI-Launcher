@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CountUp from "$lib/components/ui/CountUp.svelte";
   import { CircleCheck, CircleAlert, Timer, Cpu, FolderSearch } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
@@ -75,7 +76,7 @@
 
   {#if mine.length === 0 && !running}
     <section class="panel p-5">
-      <h3 class="font-display text-base font-semibold">Before the first start</h3>
+      <h3 class="font-display text-[18px] leading-tight font-bold tracking-wide uppercase">Before the first start</h3>
       <ul class="mt-3 flex flex-col gap-3 text-[13px]">
         <li class="flex gap-3">
           {#if app.status?.game_ok}<CircleCheck class="mt-px size-4 shrink-0 text-ok" />{:else}<CircleAlert class="mt-px size-4 shrink-0 text-warn" />{/if}
@@ -119,26 +120,27 @@
       <div class="panel p-5">
         <div class="grid grid-cols-4 gap-6">
           {#each [
-            { v: num(last.fps.avg), l: "Average" },
-            { v: num(last.fps.median), l: "Median" },
-            { v: num(last.fps.low1), l: "1 % low", hint: "The slowest 1 % of moments: stutter shows here" },
-            { v: num(last.fps.low5), l: "5 % low" },
-          ] as s (s.l)}
-            <div title={s.hint}>
-              <p class="font-display text-2xl leading-tight font-semibold tabular">{s.v}<span class="ml-1 text-xs font-medium text-muted">fps</span></p>
-              <p class="text-xs text-muted">{s.l}</p>
+            { v: last.fps.avg, l: "Average", hint: undefined },
+            { v: last.fps.median, l: "Median", hint: undefined },
+            { v: last.fps.low1, l: "1 % low", hint: "The slowest 1 % of moments: stutter shows here" },
+            { v: last.fps.low5, l: "5 % low", hint: undefined },
+          ] as s, k (s.l)}
+            <div title={s.hint} class="rise" style="--i: {k}">
+              <p class="eyebrow">{s.l}</p>
+              <p class="num mt-1 text-[36px] leading-none {k === 0 ? 'text-accent-strong' : ''}"><CountUp value={s.v} /><span class="ml-1.5 eyebrow">fps</span></p>
             </div>
           {/each}
         </div>
         <p class="mt-1 text-[11px] text-faint">Last session, {dateTimeOfEpoch(last.started)}, {duration(last.ended - last.started)}.</p>
 
         {#if history.length > 1}
-          <div class="mt-5 border-t border-line pt-4">
-            <p class="mb-2 text-[11px] text-faint">Average per session, oldest to newest</p>
+          <div class="mt-5 border-t border-white/6 pt-4">
+            <p class="mb-2 eyebrow">Average per session, oldest to newest</p>
             <div class="flex h-20 items-end gap-1.5">
-              {#each history as s (s.started)}
+              {#each history as s, k (s.started)}
                 <div
-                  class="group relative flex-1 rounded-t bg-accent/70 transition-colors hover:bg-accent"
+                  style="--i: {k}"
+                  class="grow-y group relative flex-1 rounded-t-sm bg-accent/75 transition-colors duration-200 hover:bg-accent-strong"
                   style:height="{Math.max(4, ((s.fps.avg ?? 0) / histMax) * 100)}%"
                   title="{num(s.fps.avg)} fps · {dateTimeOfEpoch(s.started)}"
                 ></div>
@@ -158,10 +160,12 @@
         <h3 class="eyebrow flex-1">Recent sessions</h3>
         <Button size="sm" variant="ghost" onclick={() => app.open("sessions")}>All sessions</Button>
       </div>
-      <div class="panel flex flex-col divide-y divide-line p-0!">
-        {#each mine.slice(0, 5) as s (s.started)}
-          <SessionRow {s} />
-        {/each}
+      <div class="panel overflow-hidden p-0!">
+        <div class="flex flex-col divide-y divide-line">
+          {#each mine.slice(0, 5) as s (s.started)}
+            <SessionRow bare {s} />
+          {/each}
+        </div>
       </div>
     </section>
   {/if}

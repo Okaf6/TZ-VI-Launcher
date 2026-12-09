@@ -5,33 +5,45 @@
  * change of these values only. The accent is picked in Settings (html[data-accent]).
  */
 :root {
-  --bg: #0b0b0e;
-  --bg-raised: #111116;
-  --surface: #15151b;
-  --surface-2: #1b1b22;
-  --surface-3: #23232c;
-  --border: #25252e;
-  --border-strong: #33333e;
-  --text: #ececf1;
-  --text-muted: #9d9daa;
-  --text-faint: #686874;
-  --ok: #4ade80;
-  --warn: #fbbf24;
-  --bad: #f87171;
-  --info: #60a5fa;
+  --bg: #08080a;
+  --bg-raised: #0f0f12;
+  --stage: #0c0c0f;
+  --card: #121215;
+  --card-hover: #16161a;
+  --surface: rgb(255 255 255 / 0.03);
+  --surface-2: rgb(255 255 255 / 0.05);
+  --surface-3: rgb(255 255 255 / 0.08);
+  --border: #1f1f24;
+  --border-strong: #2d2d34;
+  --text: #f2f2f4;
+  --text-muted: #9b9ba6;
+  --text-faint: #76768a;
+  --ok: #3dcc84;
+  --warn: #e8b15a;
+  --bad: #ef6b78;
+  --info: #4fa3ff;
   --accent: #8b7cf6;
-  --accent-strong: #a194ff;
+  --accent-strong: #a99dff;
+  --accent-2: #5fb4ff;
   --accent-ink: #ffffff;
-  --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
-  --radius-sm: 6px;
-  --radius: 8px;
-  --radius-lg: 12px;
+  --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
+  --radius-sm: 5px;
+  --radius: 7px;
+  --radius-lg: 10px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
   color-scheme: dark;
 }
-html[data-accent="pink"] { --accent: #ec5fa4; --accent-strong: #f47cb7; }
-html[data-accent="cyan"] { --accent: #22b8cf; --accent-strong: #3dd0e6; --accent-ink: #06181c; }
-html[data-accent="lime"] { --accent: #7cc84a; --accent-strong: #96dc66; --accent-ink: #0d1a05; }
-html[data-accent="amber"] { --accent: #e8a33d; --accent-strong: #f5b95c; --accent-ink: #1d1203; }
+html[data-accent="pink"] { --accent: #ec5fa4; --accent-strong: #f68cc0; --accent-2: #b67cff; }
+html[data-accent="cyan"] { --accent: #22b8cf; --accent-strong: #5fd8ea; --accent-2: #4f8dff; --accent-ink: #04161a; }
+html[data-accent="lime"] { --accent: #7cc84a; --accent-strong: #a2e078; --accent-2: #2fc5a0; --accent-ink: #0d1a05; }
+html[data-accent="amber"] { --accent: #e8a33d; --accent-strong: #f8c16d; --accent-2: #f0603f; --accent-ink: #1d1203; }
+
+/* Windows 11: Mica is under the window, so the chrome lets it through and the stage is a
+   touch see-through too. */
+html.mica {
+  --stage: rgb(12 12 15 / 0.94);
+}
 
 @theme inline {
   --color-bg: var(--bg);
@@ -50,16 +62,20 @@ html[data-accent="amber"] { --accent: #e8a33d; --accent-strong: #f5b95c; --accen
   --color-info: var(--info);
   --color-accent: var(--accent);
   --color-accent-strong: var(--accent-strong);
+  --color-accent-2: var(--accent-2);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
+  --color-card: var(--card);
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius);
   --radius-lg: var(--radius-lg);
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Barlow Condensed", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
   --animate-fade-in: fade-in 220ms ease-out;
-  --animate-slide-in: slide-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-slide-in: slide-in 420ms var(--ease-out);
+  --animate-pop-in: pop-in 220ms var(--ease-out);
+  --animate-page-in: page-in 460ms var(--ease-out);
 }
 
 @keyframes fade-in {
@@ -67,8 +83,36 @@ html[data-accent="amber"] { --accent: #e8a33d; --accent-strong: #f5b95c; --accen
   to { opacity: 1; }
 }
 @keyframes slide-in {
-  from { opacity: 0; transform: translateX(16px); }
+  from { opacity: 0; transform: translateX(28px); }
   to { opacity: 1; transform: translateX(0); }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes grow-x {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes shimmer {
+  from { background-position: 150% 0; }
+  to { background-position: -50% 0; }
+}
+@keyframes ken-burns {
+  from { transform: scale(1.02) translate3d(0, 0, 0); }
+  to { transform: scale(1.1) translate3d(-1.5%, -1%, 0); }
+}
+@keyframes glow-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--ok) 55%, transparent); }
+  50% { box-shadow: 0 0 0 6px transparent; }
 }
 
 @layer base {
@@ -77,12 +121,15 @@ html[data-accent="amber"] { --accent: #e8a33d; --accent-strong: #f5b95c; --accen
   #app {
     height: 100%;
   }
+  html {
+    background: var(--bg);
+  }
+  html.mica {
+    background: transparent;
+  }
   body {
     margin: 0;
-    background:
-      radial-gradient(900px 480px at 8% -10%, color-mix(in oklab, var(--accent) 16%, transparent), transparent 62%),
-      radial-gradient(700px 420px at 100% 0%, color-mix(in oklab, var(--info) 10%, transparent), transparent 58%),
-      var(--bg);
+    background: var(--bg);
     color: var(--text);
     font-family: var(--font-sans);
     font-size: 13px;
@@ -90,6 +137,11 @@ html[data-accent="amber"] { --accent: #e8a33d; --accent-strong: #f5b95c; --accen
     overflow: hidden;
     user-select: none;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* Over Mica: only a dark tint, so the wallpaper's colour comes through softly. */
+  html.mica body {
+    background: rgb(8 8 10 / 0.72);
   }
   button {
     cursor: pointer;
@@ -102,7 +154,7 @@ html[data-accent="amber"] { --accent: #e8a33d; --accent-strong: #f5b95c; --accen
     outline-offset: 2px;
   }
   ::selection {
-    background: var(--accent-soft);
+    background: color-mix(in oklab, var(--accent) 35%, transparent);
   }
   .selectable {
     user-select: text;
@@ -115,12 +167,17 @@ html[data-accent="amber"] { --accent: #e8a33d; --accent-strong: #f5b95c; --accen
     height: 10px;
   }
   ::-webkit-scrollbar-thumb {
-    background: var(--surface-3);
+    background: rgb(255 255 255 / 0.08);
     border-radius: 10px;
     border: 3px solid transparent;
     background-clip: padding-box;
   }
-  ::-webkit-scrollbar-track {
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgb(255 255 255 / 0.16);
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
     background: transparent;
   }
 }
@@ -138,55 +195,335 @@ html.playing *::after {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }
 
-/* Shared building blocks. */
+/* Shared building blocks. Flat and dark: near-black cards with a thin line, condensed bold
+   type for titles and numbers, small spaced capitals for labels, and colour only where it
+   means something (a status, a stripe, the accent on what is chosen). */
 @layer components {
-  /* A raised card: a faint top light and a soft shadow, so it reads as a surface, not a box. */
+  /* The sheet the pages sit on, beside the sidebar. */
+  .stage {
+    position: relative;
+    isolation: isolate;
+    background: var(--stage);
+    border-top-left-radius: 12px;
+    border-top: 1px solid var(--border);
+    border-left: 1px solid var(--border);
+    overflow: hidden;
+  }
+  /* A still wash in the corner, so a short page is not a flat black field. */
+  .stage::before {
+    content: "";
+    position: absolute;
+    z-index: 0;
+    top: 0;
+    left: 0;
+    width: 640px;
+    height: 280px;
+    pointer-events: none;
+    background: radial-gradient(closest-side, color-mix(in oklab, var(--accent) 11%, transparent), transparent 72%);
+  }
+  .stage > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* A card: flat, a thin line, a little lighter on hover. The pointer lights its border
+     from where it is (--mx/--my, set by spotlight.ts). */
   .panel {
-    background: linear-gradient(180deg, color-mix(in oklab, var(--surface) 78%, transparent), color-mix(in oklab, var(--bg-raised) 88%, black));
-    border: 1px solid color-mix(in oklab, var(--border) 80%, white 8%);
+    position: relative;
+    isolation: isolate;
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 0.028), transparent 42%),
+      var(--card);
+    border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    backdrop-filter: blur(18px);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.06),
-      0 1px 2px rgb(0 0 0 / 0.35),
-      0 16px 40px -18px rgb(0 0 0 / 0.65);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.045);
+    transition: border-color 180ms, background-color 180ms, transform 260ms var(--ease-out);
   }
-  .glass-side {
-    background: color-mix(in oklab, var(--bg-raised) 82%, transparent);
-    backdrop-filter: blur(22px);
+  .panel::after,
+  .spot::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 250ms;
+    background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklab, var(--accent) 55%, transparent), transparent 65%);
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
   }
-  /* The small capitals over a section. */
+  .panel:hover::after,
+  .spot:hover::after {
+    opacity: 1;
+  }
+  .spot {
+    position: relative;
+    isolation: isolate;
+  }
+  /* A card you can open. */
+  .lift {
+    cursor: pointer;
+  }
+  .lift:hover {
+    background: var(--card-hover);
+    border-color: var(--border-strong);
+    transform: translateY(-1px);
+  }
+
+  /* A coloured edge on the left of a card or row: style="--tone: var(--ok)". */
+  .stripe {
+    position: relative;
+    overflow: hidden;
+  }
+  .stripe::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--tone, var(--accent));
+    pointer-events: none;
+  }
+
+  /* Floating things (menus, dialogs, toasts, sheets). */
+  .glass-pop {
+    background: rgb(17 17 20 / 0.96);
+    backdrop-filter: blur(16px);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 24px 60px -16px rgb(0 0 0 / 0.8);
+  }
+  .overlay {
+    background: rgb(0 0 0 / 0.6);
+  }
+
+  /* The small spaced capitals over a section, a column, a number. */
   .eyebrow {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
     color: var(--text-faint);
   }
-  /* A soft light of the accent at the top of a page. */
-  .page-glow {
-    background:
-      radial-gradient(60% 320px at 30% -80px, color-mix(in oklab, var(--accent) 14%, transparent), transparent),
-      var(--bg);
+  /* A page's title: condensed, bold, in capitals. */
+  .page-title {
+    position: relative;
+    font-family: var(--font-display);
+    font-size: 34px;
+    line-height: 1;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    text-transform: uppercase;
+    color: var(--text);
   }
-  /* One number in the PortWatch strip: glassy, with a faint top light. */
+  .page-title::before {
+    content: "";
+    position: absolute;
+    top: 0.12em;
+    bottom: 0.12em;
+    left: -14px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  /* A section's heading inside a page. */
+  .section-title {
+    font-family: var(--font-display);
+    font-size: 19px;
+    line-height: 1.1;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+  }
+  /* A big number. */
+  .num {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+  }
+  /* Was a gradient; now the accent itself. */
+  .grad-text {
+    color: var(--accent-strong);
+  }
+  .page-glow {
+    background: transparent;
+  }
+  /* One number in a strip of numbers. */
   .stat-tile {
+    position: relative;
     padding: 12px 14px;
-    border-radius: 12px;
+    border-radius: var(--radius-lg);
     border: 1px solid var(--border);
-    background: linear-gradient(160deg, color-mix(in oklab, var(--surface-2) 85%, white 3%), color-mix(in oklab, var(--surface) 70%, transparent));
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
-    transition: border-color 150ms;
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 0.028), transparent 48%),
+      var(--card);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.045);
+    transition: border-color 180ms, background-color 180ms;
   }
   .stat-tile:hover {
     border-color: var(--border-strong);
+    background: var(--card-hover);
   }
+
+  /* A filter chip: small capitals; the chosen one takes the accent. */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    transition: background-color 160ms, border-color 160ms, color 160ms;
+  }
+  .chip:hover {
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+  .chip[aria-pressed="true"],
+  .chip.on {
+    color: var(--text);
+    border-color: color-mix(in oklab, var(--accent) 60%, transparent);
+    background: color-mix(in oklab, var(--accent) 16%, var(--card));
+  }
+  /* A small figure in the title bar: a label and a value. */
+  .stat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .stat-chip > b {
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .stat-chip > span {
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    font-size: 10px;
+  }
+
   /* A picture on wide art: it fades out to the left, into the backdrop. */
   .cover-fade {
     mask-image: linear-gradient(to left, black 45%, transparent);
+  }
+  .ken-burns {
+    animation: ken-burns 26s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+
+  /* Things that arrive one after another (style="--i: n"). */
+  .rise {
+    animation: rise 420ms var(--ease-out) both;
+    animation-delay: calc(min(var(--i, 0), 14) * 30ms);
+  }
+  .grow-x {
+    transform-origin: left;
+    animation: grow-x 800ms var(--ease-out) both;
+    animation-delay: calc(min(var(--i, 0), 14) * 30ms + 100ms);
+  }
+  .skeleton {
+    background: linear-gradient(100deg, rgb(255 255 255 / 0.025) 30%, rgb(255 255 255 / 0.06) 50%, rgb(255 255 255 / 0.025) 70%) 0 0 / 200% 100%;
+    animation: shimmer 1.6s linear infinite;
+  }
+  .live-dot {
+    animation: glow-pulse 1.8s ease-out infinite;
+  }
+
+  /* The main button: the accent, flat, in capitals. */
+  .btn-primary {
+    color: var(--accent-ink);
+    background: var(--accent);
+    border-color: var(--accent) !important;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    transition: background-color 160ms, box-shadow 200ms, transform 150ms var(--ease-out);
+  }
+  .btn-primary:not(:disabled):hover {
+    background: var(--accent-strong);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent);
+  }
+  .press:not(:disabled):active {
+    transform: scale(0.97);
+  }
+
+  /* A search box or a short text field. */
+  .field {
+    display: flex;
+    height: 32px;
+    align-items: center;
+    gap: 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    padding: 0 10px;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  }
+  .field:focus-within {
+    border-color: color-mix(in oklab, var(--accent) 55%, var(--border));
+  }
+  /* A small label sitting on a picture. */
+  .glass-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid rgb(255 255 255 / 0.14);
+    background: rgb(0 0 0 / 0.42);
+    backdrop-filter: blur(10px);
+    font-size: 11px;
+    font-weight: 650;
+    color: rgb(255 255 255 / 0.9);
+    white-space: nowrap;
+  }
+
+  /* A frame-rate bar. The mark at halfway is 30 fps when the bar is scaled to 60. */
+  .meter {
+    position: relative;
+    display: block;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 99px;
+    background: rgb(255 255 255 / 0.07);
+  }
+}
+
+@keyframes grow-y {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+@layer components {
+  .grow-y {
+    transform-origin: bottom;
+    animation: grow-y 800ms var(--ease-out) both;
+    animation-delay: calc(min(var(--i, 0), 30) * 25ms + 100ms);
   }
 }

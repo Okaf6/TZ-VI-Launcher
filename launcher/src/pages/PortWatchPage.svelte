@@ -32,7 +32,7 @@
 <div class="page-glow h-full overflow-y-auto px-8 pt-8 pb-10">
   <div class="mb-6 flex items-end gap-4">
     <div class="flex-1">
-      <h1 class="font-display text-[28px] leading-tight font-semibold">PortWatch</h1>
+      <h1 class="page-title">PortWatch</h1>
       <p class="mt-1 text-muted">
         What players report: score, frame rate, how often it works, crashes.
         {#if portwatch.data}<span class="text-faint">Updated {ago(portwatch.data.age)}.</span>{/if}
@@ -56,18 +56,18 @@
       <Button onclick={() => void portwatch.load(true)}>Try again</Button>
     </Empty>
   {:else if !portwatch.data && portwatch.loading}
-    <div class="grid grid-cols-3 gap-3">{#each Array(6) as _, i (i)}<div class="h-36 animate-pulse rounded-lg bg-surface"></div>{/each}</div>
+    <div class="grid grid-cols-3 gap-3">{#each Array(6) as _, i (i)}<div class="h-36 skeleton rounded-lg"></div>{/each}</div>
   {:else}
     {#if totals}
       <section class="mb-8 grid grid-cols-2 gap-3">
-        <div class="panel p-5">
+        <div class="panel rise p-5">
           <p class="eyebrow">Testers</p>
-          <p class="mt-2 font-display text-4xl font-semibold tabular">{totals.testers}</p>
+          <p class="mt-2 num text-4xl leading-none">{totals.testers}</p>
           <p class="mt-1 text-xs text-muted">People who sent a report</p>
         </div>
-        <div class="panel p-5">
+        <div class="panel rise p-5">
           <p class="eyebrow">Reports</p>
-          <p class="mt-2 font-display text-4xl font-semibold tabular">{totals.reports}</p>
+          <p class="mt-2 num text-4xl leading-none">{totals.reports}</p>
           <p class="mt-1 text-xs text-muted">Across every build on the list</p>
         </div>
       </section>
@@ -79,15 +79,15 @@
         {@const m = modeOf(e.pw, portwatch.rt)}
         {@const score = scoreOf(m)}
         {@const installed = app.installs.some((b) => b.id === e.key || b.repo.toLowerCase() === (e.repo ?? "").toLowerCase())}
-        <button type="button" class="panel flex flex-col gap-3 p-4 text-left transition-transform hover:-translate-y-0.5 hover:border-line-strong" onclick={() => open(e.key)}>
+        <button type="button" style="--i: {i + 2}; {installed ? '--tone: var(--accent)' : ''}" class="panel lift rise flex flex-col gap-3 p-4 text-left hover:border-line-strong {installed ? 'stripe pl-5' : ''}" onclick={() => open(e.key)}>
           <div class="flex items-center gap-3">
-            <Cover name={e.name} art={installArt(e.key, e.repo ?? "")} class="size-10 rounded-lg" />
+            <Cover name={e.name} art={installArt(e.key, e.repo ?? "")} class="size-11 rounded-lg ring-1 ring-white/10" />
             <div class="min-w-0 flex-1">
-              <p class="truncate font-display font-semibold">{e.name}</p>
+              <p class="truncate font-display text-[17px] leading-tight font-bold tracking-wide uppercase">{e.name}</p>
               <p class="truncate text-xs text-faint">#{i + 1}{installed ? " · installed" : ""}</p>
             </div>
             {#if score !== null}
-              <span class="font-display text-2xl font-semibold tabular" style:color={scoreColor(score)}>{Math.round(score)}</span>
+              <span class="num text-[28px] leading-none" style:color={scoreColor(score)}>{Math.round(score)}</span>
             {/if}
           </div>
           <div class="grid grid-cols-3 gap-2 text-xs">
@@ -96,8 +96,8 @@
             <div><p class="text-faint">Crashes / h</p><p class="font-medium tabular">{m?.crashesPerHour != null ? num(m.crashesPerHour, 1) : "—"}</p></div>
           </div>
           {#if score !== null}
-            <div class="h-1.5 overflow-hidden rounded-full bg-surface-3">
-              <div class="h-full rounded-full" style:width="{Math.max(4, Math.min(100, score))}%" style:background-color={scoreColor(score)}></div>
+            <div class="meter">
+              <div class="grow-x absolute inset-y-0 left-0" style="--i: {i + 2}" style:width="{Math.max(4, Math.min(100, score))}%" style:background-color={scoreColor(score)}></div>
             </div>
           {/if}
         </button>

@@ -51,8 +51,8 @@
           {#each features as [k, v] (k)}
             <div class="grid grid-cols-[88px_1fr_26px] items-center gap-2 text-xs">
               <span class="truncate text-muted">{FEATURE_NAMES[k] ?? k}</span>
-              <span class="h-1.5 overflow-hidden rounded-full bg-surface-3">
-                <span class="block h-full rounded-full" style:width="{Math.round(v * 100)}%" style:background={v >= 0.75 ? "var(--ok)" : v >= 0.5 ? "var(--warn)" : "var(--bad)"}></span>
+              <span class="meter">
+                <span class="absolute inset-y-0 left-0" style:width="{Math.round(v * 100)}%" style:background={v >= 0.75 ? "var(--ok)" : v >= 0.5 ? "var(--warn)" : "var(--bad)"}></span>
               </span>
               <span class="text-right tabular text-muted">{Math.round(v * 100)}</span>
             </div>

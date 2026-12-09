@@ -43,7 +43,7 @@
 </script>
 
 <div class="page-glow h-full overflow-y-auto px-8 pt-8 pb-10">
-  <h1 class="font-display text-[28px] leading-tight font-semibold">Settings</h1>
+  <h1 class="page-title">Settings</h1>
   <p class="mt-1 mb-6 text-muted">Saved here and kept after a restart. A build still starts the way its own script says. You can change that on the build's Settings tab.</p>
 
   {#if c}

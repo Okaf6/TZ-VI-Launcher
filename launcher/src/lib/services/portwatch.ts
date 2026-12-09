@@ -4,18 +4,6 @@ import type { Asset, Effort, Entry, PortWatch, PwBuild, PwMode } from "$lib/type
 
 export type RtMode = "off" | "on";
 
-/** Builds the launcher always lists, with or without PortWatch numbers. */
-export const FEATURED: Entry[] = [
-  {
-    key: "larpcity",
-    name: "LarpCity",
-    repo: "larpcity/larp",
-    pw: null,
-    effort: null,
-    featured: "larp's own continuation, with full Windows releases (NVIDIA, AMD test) and start scripts.",
-  },
-];
-
 const lower = (s: string | null | undefined) => (s ?? "").toLowerCase();
 
 export function modeOf(b: PwBuild | null, rt: RtMode): PwMode | null {
@@ -40,15 +28,14 @@ function effortFor(pw: PortWatch, b: PwBuild): Effort | null {
   return efforts.find((e) => (b.effortId && e.id === b.effortId) || (b.repo && lower(e.repo) === lower(b.repo))) ?? null;
 }
 
-/** Every build: the featured ones first, then PortWatch's, best score first. */
+/** Every build on PortWatch's list, best score first. */
 export function entries(pw: PortWatch | null, rt: RtMode): Entry[] {
   const list: Entry[] = [];
   for (const [key, b] of Object.entries(pw?.community?.builds ?? {})) {
     list.push({ key: safeId(key), name: b.name || key, repo: b.repo ?? null, pw: b, effort: pw ? effortFor(pw, b) : null });
   }
   list.sort((a, b) => (scoreOf(modeOf(b.pw, rt)) ?? -1) - (scoreOf(modeOf(a.pw, rt)) ?? -1));
-  const featured = FEATURED.filter((f) => !list.some((e) => lower(e.repo) === lower(f.repo)));
-  return [...featured, ...list];
+  return list;
 }
 
 export function flagged(pw: PortWatch | null, repo: string | null): boolean {

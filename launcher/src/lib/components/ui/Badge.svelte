@@ -10,15 +10,15 @@
   let { tone = "neutral", title, children }: Props = $props();
 
   const tones: Record<Tone, string> = {
-    neutral: "bg-surface-3 text-muted",
-    accent: "bg-accent-soft text-accent-strong",
-    ok: "bg-ok/12 text-ok",
-    warn: "bg-warn/12 text-warn",
-    bad: "bg-bad/12 text-bad",
-    info: "bg-info/12 text-info",
+    neutral: "bg-white/5 text-muted ring-white/8",
+    accent: "bg-accent-soft text-accent-strong ring-accent/30",
+    ok: "bg-ok/12 text-ok ring-ok/25",
+    warn: "bg-warn/12 text-warn ring-warn/25",
+    bad: "bg-bad/12 text-bad ring-bad/25",
+    info: "bg-info/12 text-info ring-info/25",
   };
 </script>
 
-<span {title} class="inline-flex h-5 items-center gap-1 rounded px-1.5 text-[11px] font-semibold whitespace-nowrap {tones[tone]}">
+<span {title} class="inline-flex h-5 items-center gap-1 rounded px-1.5 text-[10px] font-bold tracking-[0.08em] uppercase ring-1 ring-inset whitespace-nowrap {tones[tone]}">
   {@render children()}
 </span>

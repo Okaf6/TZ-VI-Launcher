@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "TZ-VI Launcher",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "identifier": "com.tzvi.launcher",
   "mainBinaryName": "TZ-VI Launcher",
   "build": {
@@ -23,7 +23,9 @@
         "decorations": false,
         "shadow": true,
         "center": true,
-        "backgroundColor": "#0c0c0f"
+        "transparent": true,
+        "visible": false,
+        "theme": "Dark"
       }
     ],
     "security": {

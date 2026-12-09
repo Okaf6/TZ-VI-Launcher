@@ -6,6 +6,7 @@
 
 mod images;
 mod install;
+mod look;
 mod mods;
 mod net;
 mod options;
@@ -44,29 +45,15 @@ pub(crate) fn kill_tree(pid: u32) {
         .status();
 }
 
-/// While a game runs the launcher steps aside: lower priority and Windows' power
-/// throttling, so it takes no CPU time the game could use.
-pub(crate) fn quiet(on: bool) {
-    // SAFETY: our own process handle and a filled-in state of the size given.
+/// Lowers the calling thread (the launcher's watchers while a game runs), so it never takes
+/// time from the game. The window's own thread keeps normal priority: a whole process at
+/// below normal (and under EcoQoS) gets almost no time next to a game that keeps every core
+/// busy, and the window then stops drawing and cannot be moved.
+pub(crate) fn background_thread() {
+    // SAFETY: the pseudo handle of the calling thread.
     unsafe {
-        use windows_sys::Win32::System::Threading::{
-            BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, NORMAL_PRIORITY_CLASS, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-            PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetPriorityClass,
-            SetProcessInformation,
-        };
-        let me = GetCurrentProcess();
-        SetPriorityClass(me, if on { BELOW_NORMAL_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS });
-        let state = PROCESS_POWER_THROTTLING_STATE {
-            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-            ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-            StateMask: if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 },
-        };
-        SetProcessInformation(
-            me,
-            ProcessPowerThrottling,
-            (&state as *const PROCESS_POWER_THROTTLING_STATE).cast(),
-            std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
-        );
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     }
 }
 
@@ -82,6 +69,17 @@ pub fn run() {
     tauri::Builder::default()
         .manage(AppState { run: Mutex::new(None) })
         .manage(install::Jobs::default())
+        .setup(|app| {
+            look::apply(app);
+            Ok(())
+        })
+        // The window starts hidden and shows once the page has painted, so it never flashes
+        // white or see-through.
+        .on_page_load(|webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                let _ = webview.window().show();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             open_root,
             net::portwatch_data,

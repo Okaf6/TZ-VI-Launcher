@@ -1,3 +1,5 @@
+import "@fontsource/barlow-condensed/latin-600.css";
+import "@fontsource/barlow-condensed/latin-700.css";
 import "./app.css";
 import { mount } from "svelte";
 import App from "./App.svelte";

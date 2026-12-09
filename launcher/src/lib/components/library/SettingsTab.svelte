@@ -206,7 +206,7 @@
         {#if optionsChanged}<Button size="sm" variant="ghost" class="mb-3" onclick={() => void resetOptions()}><RotateCcw class="size-3.5" />Reset to the build's defaults</Button>{/if}
       </div>
       {#if loading}
-        <div class="panel h-32 animate-pulse"></div>
+        <div class="skeleton h-32 rounded-2xl"></div>
       {:else if options.length === 0}
         <div class="panel px-5 py-4 text-muted">This build has no options here. Its in-game menu has the rest.</div>
       {:else}

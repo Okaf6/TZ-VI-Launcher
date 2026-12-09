@@ -7,13 +7,9 @@
   {#each toasts.items as t (t.id)}
     <div
       role={t.tone === "bad" ? "alert" : "status"}
-      class="pointer-events-auto flex items-start gap-3 rounded-lg border bg-surface px-3.5 py-2.5 shadow-xl shadow-black/40 animate-slide-in selectable {t.tone === 'bad'
-        ? 'border-bad/40'
-        : t.tone === 'ok'
-          ? 'border-ok/35'
-          : 'border-line-strong'}"
+      class="stripe pointer-events-auto relative flex items-start gap-3 glass-pop rounded-lg py-3 pr-3.5 pl-4.5 animate-slide-in selectable"
+      style="--tone: {t.tone === 'bad' ? 'var(--bad)' : t.tone === 'ok' ? 'var(--ok)' : 'var(--info)'}"
     >
-      <span class="mt-1.5 size-1.5 shrink-0 rounded-full {t.tone === 'bad' ? 'bg-bad' : t.tone === 'ok' ? 'bg-ok' : 'bg-info'}"></span>
       <p class="min-w-0 flex-1 text-[13px] break-words">{t.text}</p>
       <button type="button" class="text-faint hover:text-fg" aria-label="Dismiss" onclick={() => toasts.dismiss(t.id)}><X class="size-3.5" /></button>
     </div>

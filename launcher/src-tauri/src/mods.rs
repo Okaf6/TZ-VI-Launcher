@@ -146,6 +146,9 @@ pub struct ModRecord {
     #[serde(default)]
     pub chained: Option<String>,
     pub installed: u64,
+    /// The mod's name, for mods from PortWatch's list (the catalog's have their own).
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -278,9 +281,13 @@ fn is_larp(install: &install::Install) -> bool {
 
 /// Downloads a mod's file into the build's (or the tool's) download folder and checks it.
 fn fetch(r: &Reporter, m: &ModDef, release: &Release, asset: &net::Asset, into: &Path) -> Result<PathBuf, String> {
-    let prefix = match m.host {
-        Host::GitHub => format!("https://github.com/{}/releases/download/", m.repo),
-        Host::GtaHub => format!("{}/{}/releases/download/", net::GTAHUB, m.repo),
+    fetch_from(r, m.host, m.repo, release, asset, into)
+}
+
+fn fetch_from(r: &Reporter, host: Host, repo: &str, release: &Release, asset: &net::Asset, into: &Path) -> Result<PathBuf, String> {
+    let prefix = match host {
+        Host::GitHub => format!("https://github.com/{repo}/releases/download/"),
+        Host::GtaHub => format!("{}/{repo}/releases/download/", net::GTAHUB),
     };
     if !asset.url.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase()) || asset.name.contains(['/', '\\']) || asset.name.contains("..") {
         return Err("that file is not from the mod's own releases".into());
@@ -434,6 +441,15 @@ pub fn job_id(mod_id: &str, build: &str) -> String {
 
 #[tauri::command]
 pub fn mod_install(app: AppHandle, jobs: tauri::State<Jobs>, mod_id: String, build: String) -> Result<String, String> {
+    if let Some(pw_id) = mod_id.strip_prefix(LISTED) {
+        let listed = listed_mod(pw_id)?;
+        if !install::valid_id(&build) || install::load(&build).is_none() {
+            return Err("pick an installed build".into());
+        }
+        let job = job_id(&mod_id, &build);
+        install::start_job(&app, &jobs, &job, move |r| install_listed(r, &listed, &build))?;
+        return Ok(job);
+    }
     let m = def(&mod_id)?;
     let job = if m.kind == Kind::Tool {
         job_id(m.id, "")
@@ -450,8 +466,11 @@ pub fn mod_install(app: AppHandle, jobs: tauri::State<Jobs>, mod_id: String, bui
 
 #[tauri::command]
 pub fn mod_uninstall(state: tauri::State<crate::AppState>, mod_id: String, build: String) -> Result<(), String> {
-    let m = def(&mod_id)?;
-    if m.kind == Kind::Tool {
+    let known = def(&mod_id);
+    if known.is_err() && !mod_id.starts_with(LISTED) {
+        return Err("not a mod the launcher knows".into());
+    }
+    if let Some(m) = known.ok().filter(|m| m.kind == Kind::Tool) {
         if crate::play::running_id(&state).is_some() {
             return Err("close the game first".into());
         }
@@ -462,7 +481,7 @@ pub fn mod_uninstall(state: tauri::State<crate::AppState>, mod_id: String, build
         return Err("close the game first".into());
     }
     let mut inst = install::load(&build).ok_or("not installed")?;
-    let pos = inst.mods.iter().position(|x| x.id == m.id).ok_or("this mod is not in this build")?;
+    let pos = inst.mods.iter().position(|x| x.id == mod_id).ok_or("this mod is not in this build")?;
     let rec = inst.mods.remove(pos);
     let app = build_dir(&build).join("app");
     let mut dirs: Vec<PathBuf> = Vec::new();
@@ -709,9 +728,14 @@ pub fn save_mod_setting(state: tauri::State<crate::AppState>, id: String, mod_id
 
 /// Mods with a newer release than the one in the build (from the cached release lists).
 pub fn mod_updates(inst: &install::Install) -> Vec<(String, String)> {
+    let listed = if inst.mods.iter().any(|m| m.id.starts_with(LISTED)) { Some(pw_mods(false)) } else { None };
     inst.mods
         .iter()
         .filter_map(|rec| {
+            if let Some(pw_id) = rec.id.strip_prefix(LISTED) {
+                let tag = listed.as_ref()?.mods.iter().find(|m| m.id == pw_id)?.release.clone()?;
+                return (tag != rec.version).then(|| (rec.id.clone(), tag));
+            }
             let m = def(&rec.id).ok()?;
             let (found, _) = newest(m, false);
             let (release, _) = found?;
@@ -812,4 +836,149 @@ fn pw_mods(force: bool) -> PwMods {
 pub async fn portwatch_mods(force: Option<bool>) -> PwMods {
     let force = force.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || pw_mods(force)).await.unwrap_or(PwMods { mods: Vec::new(), age: 0, error: Some("could not read".into()) })
+}
+
+// ------------------------------------------------------------------ Any mod on PortWatch's list
+
+/// The id prefix of a mod installed from PortWatch's list (not from the catalog above).
+pub const LISTED: &str = "pw-";
+
+/// DLL names Windows or the game load by name from beside the program. A mod that ships one
+/// of these replaces a system DLL there; the launcher leaves that to the mod's own steps.
+const PROXIES: &[&str] = &["dxgi.dll", "d3d11.dll", "d3d12.dll", "dinput8.dll", "version.dll", "winmm.dll", "xinput1_3.dll", "xinput1_4.dll", "winhttp.dll", "dbghelp.dll"];
+
+/// A mod PortWatch lists (from its cached list), so only those can be installed this way.
+fn listed_mod(pw_id: &str) -> Result<PwMod, String> {
+    if pw_id.is_empty() || pw_id.len() > 80 || !pw_id.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
+        return Err("not a mod on PortWatch's list".into());
+    }
+    let m = pw_mods(false).mods.into_iter().find(|m| m.id == pw_id).ok_or("not a mod on PortWatch's list")?;
+    if m.category.eq_ignore_ascii_case("launchers") {
+        return Err(format!("{} is a launcher of its own; get it from its page", m.name));
+    }
+    Ok(m)
+}
+
+/// The file to take from a release: a Windows zip first, then any zip, then a lone .asi or .dll.
+fn pick_asset(release: &Release) -> Option<net::Asset> {
+    let lower = |a: &net::Asset| a.name.to_ascii_lowercase();
+    let not_other_os = |n: &str| !["linux", "macos", "darwin", "source", "src", "debug", "symbols", "pdb"].iter().any(|w| n.contains(w));
+    let zips: Vec<&net::Asset> = release.assets.iter().filter(|a| lower(a).ends_with(".zip") && not_other_os(&lower(a))).collect();
+    zips.iter()
+        .find(|a| ["windows", "win64", "win-x64", "x64"].iter().any(|w| lower(a).contains(w)))
+        .or_else(|| zips.first())
+        .map(|a| (*a).clone())
+        .or_else(|| release.assets.iter().find(|a| lower(a).ends_with(".asi")).cloned())
+        .or_else(|| release.assets.iter().find(|a| lower(a).ends_with(".dll") && !PROXIES.contains(&lower(a).as_str())).cloned())
+}
+
+/// The shallowest folder (depth 4) that holds an .asi or .dll.
+fn plugin_dir(dir: &Path, depth: u32) -> Option<PathBuf> {
+    let has = std::fs::read_dir(dir).ok()?.flatten().any(|e| {
+        let n = e.file_name().to_string_lossy().to_ascii_lowercase();
+        e.path().is_file() && (n.ends_with(".asi") || n.ends_with(".dll"))
+    });
+    if has {
+        return Some(dir.to_path_buf());
+    }
+    if depth == 0 {
+        return None;
+    }
+    let mut subs: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    subs.sort();
+    subs.iter().find_map(|d| plugin_dir(d, depth - 1))
+}
+
+/// Installs a mod from PortWatch's list into a larp-family build, from what its newest
+/// release holds:
+/// - a zip with `bin\` or `mods\` at its top (the larp layout): those folders into the build;
+/// - otherwise the folder with its .asi and .dll files (and what sits beside them) into `mods\`,
+///   which larp builds load at start;
+/// - a lone .asi or .dll: into `mods\`.
+/// A release with only a program, or a DLL that replaces a system one, is refused.
+fn install_listed(r: &Reporter, m: &PwMod, build: &str) -> Result<String, String> {
+    let mut inst = install::load(build).ok_or("the build is not installed")?;
+    if !is_larp(&inst) {
+        return Err(format!("{} goes into a larp-family build's mods folder; {} has none", m.name, inst.name));
+    }
+    r.send("download", "Asking for the newest release", 0, 0);
+    let answer = net::github(&m.repo, true);
+    let error = answer.get("error").and_then(|e| e.as_str()).map(str::to_owned);
+    let found = net::releases_in(&answer).into_iter().find_map(|rel| Some((pick_asset(&rel)?, rel)));
+    let (asset, release) = found.ok_or_else(|| {
+        error.unwrap_or_else(|| format!("{}'s releases have no zip, .asi or .dll the launcher can put in place. Use its page.", m.name))
+    })?;
+    let dir = build_dir(build);
+    let app = dir.join("app");
+    let work = dir.join("mod-download");
+    let _ = std::fs::remove_dir_all(&work);
+    let file = fetch_from(r, Host::GitHub, &m.repo, &release, &asset, &work)?;
+
+    let id = format!("{LISTED}{}", m.id);
+    let old = inst.mods.iter().position(|x| x.id == id).map(|i| inst.mods.remove(i));
+    let mut rec = ModRecord { id: id.clone(), version: release.tag.clone(), installed: install::now(), name: Some(m.name.clone()), ..ModRecord::default() };
+    let lower = asset.name.to_ascii_lowercase();
+    r.send("copy", "Putting the files in place", 0, 0);
+    let mods = app.join("mods");
+    if lower.ends_with(".zip") {
+        let staging = work.join("unpacked");
+        install::unpack(r, &file, &staging)?;
+        let root = install::content_root(&staging);
+        if root.join("bin").is_dir() || root.join("mods").is_dir() {
+            for part in ["bin", "mods"] {
+                let p = root.join(part);
+                if p.is_dir() {
+                    if part == "bin" {
+                        if let Some(bad) = PROXIES.iter().find(|n| p.join(n).exists() && app.join("bin").join(n).exists()) {
+                            return Err(format!("{} brings its own {bad}, and the build already has one. Use its page.", m.name));
+                        }
+                    }
+                    copy_recorded(&p, &app.join(part), &app, &mut rec.files)?;
+                }
+            }
+        } else {
+            let src = plugin_dir(&root, 4).ok_or_else(|| format!("{}'s zip has no .asi or .dll. Use its page.", m.name))?;
+            if let Some(bad) = PROXIES.iter().find(|n| src.join(n).exists()) {
+                return Err(format!("{} loads as {bad} beside the game, which the launcher does not replace. Use its page.", m.name));
+            }
+            copy_recorded(&src, &mods, &app, &mut rec.files)?;
+        }
+    } else {
+        std::fs::create_dir_all(&mods).map_err(|e| e.to_string())?;
+        let target = mods.join(&asset.name);
+        std::fs::copy(&file, &target).map_err(|e| e.to_string())?;
+        rec.files.push(target.strip_prefix(&app).map_err(|e| e.to_string())?.to_string_lossy().into_owned());
+    }
+    let _ = std::fs::remove_dir_all(&work);
+    if let Some(old) = old {
+        for f in old.files.iter().filter(|f| !rec.files.contains(f)) {
+            if let Some(rel) = safe_rel(f) {
+                let _ = std::fs::remove_file(app.join(rel));
+            }
+        }
+    }
+    let text = format!("{} {} is in {}", m.name, rec.version, inst.name);
+    inst.mods.push(rec);
+    install::save(&inst)?;
+    Ok(text)
+}
+
+#[cfg(test)]
+mod listed_tests {
+    use super::*;
+
+    fn asset(name: &str) -> net::Asset {
+        net::Asset { name: name.into(), size: 1, url: String::new(), digest: None }
+    }
+    fn release(names: &[&str]) -> Release {
+        Release { tag: "v1".into(), name: None, published: None, prerelease: None, url: None, assets: names.iter().map(|n| asset(n)).collect() }
+    }
+
+    #[test]
+    fn picks_the_windows_zip_then_plugins() {
+        assert_eq!(pick_asset(&release(&["mod-linux.zip", "mod-windows-x64.zip", "mod.asi"])).unwrap().name, "mod-windows-x64.zip");
+        assert_eq!(pick_asset(&release(&["mod-linux.tar.gz", "Mod.asi"])).unwrap().name, "Mod.asi");
+        assert_eq!(pick_asset(&release(&["dxgi.dll"])).map(|a| a.name), None);
+        assert_eq!(pick_asset(&release(&["tool.exe", "SHA256SUMS.txt"])).map(|a| a.name), None);
+    }
 }

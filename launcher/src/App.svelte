@@ -17,10 +17,12 @@
   import SystemPage from "./pages/SystemPage.svelte";
   import PortWatchPage from "./pages/PortWatchPage.svelte";
   import SettingsPage from "./pages/SettingsPage.svelte";
+  import { startSpotlight } from "$lib/services/spotlight";
 
   onMount(() => {
     void app.init();
     void system.load().catch(() => undefined);
+    return startSpotlight();
   });
 
   const title = $derived(app.running ? `TZ-VI Launcher · playing ${app.installs.find((i) => i.id === app.running)?.name ?? ""}` : "TZ-VI Launcher");
@@ -28,24 +30,30 @@
 
 <Tooltip.Provider delayDuration={400}>
   <div class="flex h-full flex-col">
-    <TitleBar {title} />
+    <TitleBar {title} live={!!app.running} />
     {#if app.failed}
       <div class="grid flex-1 place-items-center">
         <div class="max-w-md text-center">
-          <p class="font-display text-lg font-semibold text-bad">The launcher could not start</p>
+          <p class="font-display text-[21px] leading-tight font-bold tracking-wide uppercase text-bad">The launcher could not start</p>
           <p class="mt-2 text-muted selectable">{app.failed}</p>
           <Button class="mt-5" onclick={() => location.reload()}>Try again</Button>
         </div>
       </div>
     {:else if !app.ready}
       <div class="grid flex-1 place-items-center" aria-busy="true">
-        <span class="size-6 animate-spin rounded-full border-2 border-accent border-t-transparent" aria-label="Loading"></span>
+        <div class="flex flex-col items-center gap-4 animate-fade-in">
+          <img src="/app.ico" alt="" class="size-14 rounded-xl" />
+          <p class="font-display text-[22px] leading-none font-bold tracking-wide uppercase">TZ-VI <span class="text-accent-strong">Launcher</span></p>
+          <span class="h-1 w-28 overflow-hidden rounded-sm bg-white/6"><span class="skeleton block h-full w-full"></span></span>
+          <span class="sr-only">Loading</span>
+        </div>
       </div>
     {:else}
       <div class="flex min-h-0 flex-1">
         <Sidebar />
-        <main class="min-w-0 flex-1 animate-fade-in">
-          {#key app.route}
+        <main class="stage min-w-0 flex-1">
+          {#key app.route === "build" ? `build-${app.selected?.id}` : app.route}
+            <div class="h-full animate-page-in">
             {#if app.route === "library"}<LibraryPage />
             {:else if app.route === "build"}<BuildPage />
             {:else if app.route === "builds"}<BuildsPage />
@@ -56,6 +64,7 @@
             {:else if app.route === "system"}<SystemPage />
             {:else if app.route === "portwatch"}<PortWatchPage />
             {:else}<SettingsPage />{/if}
+            </div>
           {/key}
         </main>
       </div>

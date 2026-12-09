@@ -14,20 +14,20 @@
 
 <AlertDialog.Root bind:open>
   <AlertDialog.Portal>
-    <AlertDialog.Overlay class="fixed inset-0 z-50 bg-black/60 animate-fade-in" />
+    <AlertDialog.Overlay class="overlay fixed inset-0 z-50 animate-fade-in" />
     <AlertDialog.Content
-      class="fixed top-1/2 left-1/2 z-50 w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line-strong bg-raised p-5 shadow-2xl shadow-black/60 animate-fade-in"
+      class="fixed top-1/2 left-1/2 z-50 w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-lg glass-pop p-6 animate-[pop-in_260ms_var(--ease-out)]"
     >
-      <AlertDialog.Title class="font-display text-base font-semibold">{title}</AlertDialog.Title>
+      <AlertDialog.Title class="font-display text-[18px] leading-tight font-bold tracking-wide uppercase">{title}</AlertDialog.Title>
       <AlertDialog.Description class="mt-2 text-muted">{body}</AlertDialog.Description>
       <div class="mt-5 flex justify-end gap-2">
-        <AlertDialog.Cancel class="h-8 rounded-md border border-line bg-surface-2 px-3 text-[13px] font-medium hover:bg-surface-3">Cancel</AlertDialog.Cancel>
+        <AlertDialog.Cancel class="press h-9 rounded-lg border border-white/10 bg-white/6 px-4 text-[13px] font-medium transition-colors hover:bg-white/10">Cancel</AlertDialog.Cancel>
         <AlertDialog.Action
           onclick={() => {
             open = false;
             onConfirm();
           }}
-          class="h-8 rounded-md px-3 text-[13px] font-medium {danger ? 'bg-bad text-white hover:bg-bad/85' : 'bg-accent text-accent-ink hover:bg-accent-strong'}"
+          class="press h-9 rounded-lg border px-4 text-[13px] font-medium {danger ? 'border-bad/60 bg-bad text-white shadow-[0_8px_24px_-8px_var(--bad)] hover:brightness-110' : 'btn-primary'}"
         >
           {action}
         </AlertDialog.Action>

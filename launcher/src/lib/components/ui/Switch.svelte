@@ -15,9 +15,9 @@
   {disabled}
   aria-label={label}
   onCheckedChange={(v) => onChange?.(v)}
-  class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-line-strong bg-surface-3 transition-colors disabled:opacity-50 data-[state=checked]:border-transparent data-[state=checked]:bg-accent"
+  class="relative inline-flex h-[22px] w-10 shrink-0 items-center rounded-md border border-line-strong bg-white/6 transition-[background-color,border-color] duration-200 disabled:opacity-50 data-[state=checked]:border-accent data-[state=checked]:bg-accent"
 >
   <Switch.Thumb
-    class="pointer-events-none block size-3.5 translate-x-0.5 rounded-full bg-fg shadow transition-transform data-[state=checked]:translate-x-[18px] data-[state=checked]:bg-accent-ink"
+    class="pointer-events-none block size-4 translate-x-[2px] rounded-[4px] bg-white/70 transition-[transform,background-color] duration-200 ease-[var(--ease-out)] data-[state=checked]:translate-x-[19px] data-[state=checked]:bg-white"
   />
 </Switch.Root>

@@ -59,6 +59,7 @@ class AppStore {
     this.status = s;
     document.documentElement.dataset.accent = s.config.accent;
     document.documentElement.classList.toggle("playing", !!s.running);
+    document.documentElement.classList.toggle("mica", s.mica);
   }
 
   async refreshStatus() {
@@ -137,6 +138,13 @@ class AppStore {
     } catch {
       // Offline: no update marks, nothing else changes.
     }
+  }
+
+  /** The install of a PortWatch build: the same key, or the same repository (an older install
+   *  may have been made under another key). */
+  installFor(key: string, repo: string | null | undefined): Install | null {
+    const r = (repo ?? "").toLowerCase();
+    return this.installs.find((i) => i.id === key) ?? (r ? this.installs.find((i) => i.repo.toLowerCase() === r) : undefined) ?? null;
   }
 
   hasUpdate(id: string): boolean {

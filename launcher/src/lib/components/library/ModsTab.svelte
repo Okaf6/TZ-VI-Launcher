@@ -78,7 +78,7 @@
 
 <div class="flex flex-col gap-8">
   {#if !mods}
-    <div class="h-32 animate-pulse rounded-lg bg-surface"></div>
+    <div class="h-32 skeleton rounded-lg"></div>
   {:else if !mods.supports}
     <Empty title="This build has no mod support" body="Mods here follow the larp layout (a mods folder and data\shvi). This build is not one of those." />
   {:else}
@@ -98,12 +98,12 @@
           <div class="flex items-center gap-3 px-4 py-2.5">
             <div class="min-w-0 flex-1">
               <p class="flex items-center gap-2 font-medium">
-                {rec.id}
+                {rec.name ?? rec.id}
                 {#if latest}<Badge tone="accent"><ArrowUpCircle class="size-3" />{latest}</Badge>{/if}
               </p>
               <p class="truncate text-xs text-faint">{rec.version} · {rec.files.length} files · {dateTimeOfEpoch(rec.installed)}</p>
             </div>
-            <ModSettings build={inst.id} modId={rec.id} name={rec.id} disabled={running} />
+            <ModSettings build={inst.id} modId={rec.id} name={rec.name ?? rec.id} disabled={running} />
             {#if latest}
               <Button size="sm" variant="primary" {busy} disabled={running} onclick={() => void update(rec.id)}>Update</Button>
             {/if}

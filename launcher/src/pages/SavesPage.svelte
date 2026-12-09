@@ -100,13 +100,13 @@
   <div class="px-8 pt-8 pb-10 2xl:px-12">
     <div class="mb-6 flex items-end gap-4">
       <div class="flex-1">
-        <h1 class="font-display text-[28px] leading-tight font-semibold">Saves</h1>
+        <h1 class="page-title">Saves</h1>
         <p class="mt-1 text-muted">Start from any point in the story. Using a save backs up what was there first.</p>
       </div>
     </div>
 
     <!-- Where saves go -->
-    <section class="panel mb-8 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6 p-5 max-lg:grid-cols-1">
+    <section class="panel rise mb-8 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6 p-5 max-lg:grid-cols-1">
       <div class="min-w-0">
         <p class="eyebrow mb-2">Where saves go</p>
         {#if shared}
@@ -162,20 +162,20 @@
       <Empty title="No saves in this launcher" body="This copy of the launcher was built without its saves." />
     {:else}
       <div class="mb-10 grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
-        {#each view?.builtin ?? [] as s (s.id)}
+        {#each view?.builtin ?? [] as s, k (s.id)}
           {@const list = stories(s.slots)}
           {@const l = latest(s.slots)}
-          <article class="group panel flex flex-col overflow-hidden p-0! transition-colors hover:border-line-strong">
-            <div class="relative h-24">
-              <Cover name={s.name} title class="absolute inset-0" />
-              <div class="absolute inset-0 bg-linear-to-t from-surface to-transparent"></div>
+          <article class="group panel lift rise flex flex-col overflow-hidden p-0! hover:border-line-strong" style="--i: {k + 1}">
+            <div class="relative h-20 overflow-hidden">
+              <Cover name={s.name} title class="absolute inset-0 transition-transform duration-700 ease-[var(--ease-out)] group-hover:scale-110" />
+              <div class="absolute inset-0 bg-linear-to-t from-card via-card/80 to-black/45"></div>
               <span class="absolute top-3 left-3">
                 {#if s.kind === "full"}<Badge>Whole save</Badge>{:else}<Badge tone="accent">Adds {slotCount(s.slots)} {slotCount(s.slots) === 1 ? "slot" : "slots"}</Badge>{/if}
               </span>
             </div>
             <div class="flex flex-1 flex-col gap-3 px-4 pt-1 pb-4">
               <div>
-                <h3 class="font-display text-base font-semibold">{s.name}</h3>
+                <h3 class="font-display text-[18px] leading-tight font-bold tracking-wide uppercase">{s.name}</h3>
                 <p class="mt-0.5 text-xs text-muted">{s.about}</p>
               </div>
               {#if l}<p class="text-xs"><span class="text-faint">Continues from</span> <span class="font-medium">{l}</span></p>{/if}

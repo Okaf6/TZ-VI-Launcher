@@ -1,6 +1,6 @@
 [package]
 name = "tzvi-launcher"
-version = "0.3.0"
+version = "0.3.1"
 description = "TZ-VI Launcher"
 edition = "2021"
 license = "GPL-3.0-or-later"
@@ -23,4 +23,4 @@ sha2 = "0.10"
 tauri = { version = "2", features = [] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
