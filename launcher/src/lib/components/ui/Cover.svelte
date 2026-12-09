@@ -1,0 +1,93 @@
+<script lang="ts" module>
+  /** A stable number for a name, so a build keeps its colours everywhere. */
+  export function hashOf(s: string): number {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+</script>
+
+<script lang="ts">
+  import { images } from "$lib/stores/images.svelte";
+
+  interface Props {
+    name: string;
+    /** Shows the name in large type on the art. */
+    title?: boolean;
+    /** The PortWatch picture key (see `imageKey`); the generated art shows while it loads or when there is none. */
+    art?: string | null;
+    class?: string;
+  }
+  let { name, title = false, art = null, class: extra = "" }: Props = $props();
+
+  const src = $derived(images.get(art));
+  /** Wide art (a banner) fills the right side; a square one (an owner's avatar, a logo) is
+   *  shown as a tile, because stretched across a banner it turns into blurry blocks. */
+  let wide = $state<boolean | null>(null);
+  $effect(() => {
+    void src;
+    wide = null;
+  });
+  function measure(e: Event) {
+    const img = e.currentTarget as HTMLImageElement;
+    wide = img.naturalWidth >= img.naturalHeight * 1.5;
+  }
+
+  const h = $derived(hashOf(name.toLowerCase()));
+  const hue = $derived(h % 360);
+  const hue2 = $derived((hue + 35 + ((h >> 9) % 50)) % 360);
+  const x1 = $derived(15 + ((h >> 3) % 40));
+  const x2 = $derived(55 + ((h >> 13) % 40));
+  const angle = $derived((h >> 5) % 180);
+  const id = $derived(`c${h.toString(36)}`);
+  const initials = $derived(
+    name
+      .split(/[\s_-]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase() ?? "")
+      .join(""),
+  );
+</script>
+
+<div class="@container overflow-hidden bg-[#0b0b10] {extra.includes('absolute') ? '' : 'relative'} {extra}" aria-hidden="true">
+  <div
+    class="absolute inset-0"
+    style:background="radial-gradient(120% 90% at {x1}% 10%, hsl({hue} 62% 50% / 0.5), transparent 60%), radial-gradient(90% 80% at {x2}% 100%, hsl({hue2} 65% 42% / 0.45), transparent 65%), linear-gradient({angle}deg, hsl({hue} 40% 12%), hsl({hue2} 45% 8%))"
+  ></div>
+  <svg class="absolute inset-0 size-full opacity-[0.13] mix-blend-overlay">
+    <defs>
+      <pattern {id} width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate({angle})">
+        <line x1="0" y1="0" x2="0" y2="14" stroke="white" stroke-width="1" />
+      </pattern>
+    </defs>
+    <rect width="100%" height="100%" fill="url(#{id})" />
+  </svg>
+  {#if src}
+    <!-- The PortWatch picture: blurred as the backdrop; sharp, fading in from the right, on wide art. -->
+    <img {src} alt="" class="absolute inset-0 size-full scale-150 object-cover opacity-50 blur-3xl saturate-150" />
+    {#if title}
+      {#if wide !== false}
+        <img {src} alt="" onload={measure} class="cover-fade absolute inset-y-0 right-0 h-full w-auto max-w-[75%] object-cover transition-opacity duration-300 {wide ? 'opacity-100' : 'opacity-0'}" />
+      {:else}
+        <div class="absolute top-1/2 right-[6%] aspect-square h-[58%] max-h-44 -translate-y-1/2 rotate-3 overflow-hidden rounded-2xl shadow-[0_20px_60px_-10px_rgba(0,0,0,0.7)] ring-1 ring-white/15 animate-fade-in">
+          <img {src} alt="" class="size-full object-cover" />
+          <div class="absolute inset-0 bg-gradient-to-tr from-black/25 via-transparent to-white/10"></div>
+        </div>
+      {/if}
+    {:else}
+      <img {src} alt="" class="absolute inset-0 size-full object-cover" />
+    {/if}
+  {/if}
+  <div class="absolute inset-0 bg-[radial-gradient(transparent_40%,rgba(0,0,0,0.45))]"></div>
+  {#if src}
+    <!-- no initials over a real picture -->
+  {:else if title}
+    <span class="absolute right-4 bottom-2 font-display text-[64px] leading-none font-bold tracking-tighter text-white/12 select-none">{initials}</span>
+  {:else}
+    <span class="absolute inset-0 grid place-items-center font-display text-[40cqmin] font-bold text-white/85">{initials}</span>
+  {/if}
+</div>

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-build-option"
+description = "Enables the set_build_option command without any pre-configured scope."
+commands.allow = ["set_build_option"]
+
+[[permission]]
+identifier = "deny-set-build-option"
+description = "Denies the set_build_option command without any pre-configured scope."
+commands.deny = ["set_build_option"]

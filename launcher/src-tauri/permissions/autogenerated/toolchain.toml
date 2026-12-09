@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-toolchain"
+description = "Enables the toolchain command without any pre-configured scope."
+commands.allow = ["toolchain"]
+
+[[permission]]
+identifier = "deny-toolchain"
+description = "Denies the toolchain command without any pre-configured scope."
+commands.deny = ["toolchain"]

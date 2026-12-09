@@ -1,0 +1,837 @@
+//! Installing builds. A build lives in `<launcher folder>\builds\<id>\`:
+//!
+//! - `app\`: what is run (a release zip unpacked, or the programs a source build made),
+//!   with the build's own `cache\`, `data\` and `logs\` beside it, so an update keeps them;
+//! - `src\` and `target\`: the source and cargo's output, for builds made here;
+//! - `install.json`: what is installed, from where, and how to start it.
+//!
+//! Every step reports to the window as a `job` event.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter};
+
+use crate::net;
+use crate::CREATE_NO_WINDOW;
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct Install {
+    pub id: String,
+    pub name: String,
+    pub repo: String,
+    /// "release" or "source".
+    pub kind: String,
+    /// The release tag, or the branch for a source build.
+    pub version: String,
+    /// The release file, or the commit a source build was made from.
+    #[serde(default)]
+    pub asset: String,
+    #[serde(default)]
+    pub sha256: String,
+    /// Seconds since 1970.
+    #[serde(default)]
+    pub installed: u64,
+    /// The program to start, relative to `app\`.
+    #[serde(default)]
+    pub exe: String,
+    /// The command line after the program. `{game_exe}`, `{game_dir}` and `{console}` are filled in.
+    #[serde(default)]
+    pub args: String,
+    /// Every program found in `app\`, for picking another.
+    #[serde(default)]
+    pub exes: Vec<String>,
+    /// Start scripts (`.bat`, `.cmd`) that came with the build.
+    #[serde(default)]
+    pub scripts: Vec<String>,
+    /// How Play starts it: "script" (the build's own `bin\launch.ps1`, which reads its
+    /// `options.ini`) or "exe" (the program and `args` above).
+    #[serde(default)]
+    pub launch: String,
+    /// The launcher's choices for this build.
+    #[serde(default)]
+    pub prefs: BuildPrefs,
+    /// Mods the launcher put into this build, with the files each added.
+    #[serde(default)]
+    pub mods: Vec<crate::mods::ModRecord>,
+    /// Whether the build ships `bin\launch.ps1`. Worked out on load, never read from the file.
+    #[serde(default, skip_deserializing)]
+    pub has_script: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct BuildPrefs {
+    /// "series-s" or "series-x"; empty follows the launcher's setting.
+    #[serde(default)]
+    pub console: String,
+    /// Start ViceX (if installed) together with this build.
+    #[serde(default)]
+    pub vicex: bool,
+    /// Keep the game's intro video (larp's `-Intro`).
+    #[serde(default)]
+    pub intro: bool,
+}
+
+impl Install {
+    /// The build's own launch script, which reads its `options.ini`.
+    pub fn launch_script(&self) -> Option<PathBuf> {
+        let p = build_dir(&self.id).join("app").join("bin").join("launch.ps1");
+        p.exists().then_some(p)
+    }
+}
+
+pub fn builds_dir() -> PathBuf {
+    crate::root().join("builds")
+}
+
+pub fn build_dir(id: &str) -> PathBuf {
+    builds_dir().join(id)
+}
+
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) && !id.starts_with('.')
+}
+
+pub fn load(id: &str) -> Option<Install> {
+    let text = std::fs::read(build_dir(id).join("install.json")).ok()?;
+    let mut install: Install = serde_json::from_slice(&text).ok()?;
+    install.has_script = install.launch_script().is_some();
+    // Installs from before the launch choice existed.
+    if install.launch.is_empty() {
+        install.launch = if install.launch_script().is_some() { "script" } else { "exe" }.into();
+    }
+    Some(install)
+}
+
+pub fn save(install: &Install) -> Result<(), String> {
+    let path = build_dir(&install.id).join("install.json");
+    std::fs::write(path, serde_json::to_vec_pretty(install).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+pub fn all() -> Vec<Install> {
+    let mut list: Vec<Install> = std::fs::read_dir(builds_dir())
+        .map(|d| {
+            d.flatten()
+                .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+                .filter(|id| valid_id(id))
+                .filter_map(|id| load(&id))
+                .collect()
+        })
+        .unwrap_or_default();
+    list.sort_by(|a, b| b.installed.cmp(&a.installed));
+    list
+}
+
+// ---------------------------------------------------------------------------
+// Jobs
+// ---------------------------------------------------------------------------
+
+/// A job that runs: the process it waits on now (to stop it) and whether Cancel was pressed.
+#[derive(Clone, Default)]
+pub struct Job {
+    pid: Arc<AtomicU32>,
+    cancel: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+pub struct Jobs(Mutex<HashMap<String, Job>>);
+
+#[derive(Serialize, Clone, Default)]
+struct JobEvent {
+    id: String,
+    /// "download", "check", "unpack", "build", "copy", "done", "failed".
+    stage: String,
+    text: String,
+    done: u64,
+    total: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    line: Option<String>,
+    finished: bool,
+    ok: bool,
+}
+
+pub(crate) struct Reporter {
+    app: AppHandle,
+    id: String,
+    job: Job,
+}
+
+impl Reporter {
+    pub(crate) fn send(&self, stage: &str, text: &str, done: u64, total: u64) {
+        let _ = self.app.emit(
+            "job",
+            JobEvent { id: self.id.clone(), stage: stage.into(), text: text.into(), done, total, ..JobEvent::default() },
+        );
+    }
+    pub(crate) fn line(&self, stage: &str, line: String, done: u64) {
+        let _ = self.app.emit(
+            "job",
+            JobEvent { id: self.id.clone(), stage: stage.into(), done, line: Some(line), ..JobEvent::default() },
+        );
+    }
+    pub(crate) fn cancelled(&self) -> bool {
+        self.job.cancel.load(Ordering::Relaxed)
+    }
+}
+
+#[tauri::command]
+pub fn jobs_running(jobs: tauri::State<Jobs>) -> Vec<String> {
+    jobs.0.lock().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect()
+}
+
+#[tauri::command]
+pub fn cancel_job(jobs: tauri::State<Jobs>, id: String) {
+    if let Some(job) = jobs.0.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
+        job.cancel.store(true, Ordering::Relaxed);
+        let pid = job.pid.load(Ordering::Relaxed);
+        if pid != 0 {
+            crate::kill_tree(pid);
+        }
+    }
+}
+
+pub(crate) fn start_job(app: &AppHandle, jobs: &Jobs, id: &str, work: impl FnOnce(&Reporter) -> Result<String, String> + Send + 'static) -> Result<(), String> {
+    let job = {
+        let mut map = jobs.0.lock().unwrap_or_else(|e| e.into_inner());
+        if map.contains_key(id) {
+            return Err("this build is already being installed".into());
+        }
+        let job = Job::default();
+        map.insert(id.to_owned(), job.clone());
+        job
+    };
+    let reporter = Reporter { app: app.clone(), id: id.to_owned(), job };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let result = work(&reporter);
+        let state: tauri::State<Jobs> = tauri::Manager::state(&app);
+        state.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&reporter.id);
+        let (ok, text) = match result {
+            Ok(text) => (true, text),
+            Err(_) if reporter.cancelled() => (false, "Cancelled".to_owned()),
+            Err(text) => (false, text),
+        };
+        let _ = app.emit(
+            "job",
+            JobEvent {
+                id: reporter.id.clone(),
+                stage: if ok { "done" } else { "failed" }.into(),
+                text,
+                finished: true,
+                ok,
+                ..JobEvent::default()
+            },
+        );
+    });
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Steps
+// ---------------------------------------------------------------------------
+
+/// Downloads `url` to `to`, reporting the bytes so far.
+pub(crate) fn download(r: &Reporter, url: &str, to: &Path, size: u64, what: &str) -> Result<(), String> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let _ = std::fs::remove_file(to);
+    let mut child = net::curl()
+        .args(["-s", "-S", "-L", "--fail", "--retry", "2", "-H", net::USER_AGENT, "-o"])
+        .arg(to)
+        .arg(url)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("curl.exe could not start: {e}"))?;
+    r.job.pid.store(child.id(), Ordering::Relaxed);
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break status;
+        }
+        let got = std::fs::metadata(to).map(|m| m.len()).unwrap_or(0);
+        r.send("download", what, got, size);
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    r.job.pid.store(0, Ordering::Relaxed);
+    if r.cancelled() {
+        let _ = std::fs::remove_file(to);
+        return Err("Cancelled".into());
+    }
+    if !status.success() {
+        let mut err = String::new();
+        if let Some(mut e) = child.stderr.take() {
+            let _ = e.read_to_string(&mut err);
+        }
+        let _ = std::fs::remove_file(to);
+        return Err(format!("The download failed: {}", err.trim()));
+    }
+    let got = std::fs::metadata(to).map(|m| m.len()).unwrap_or(0);
+    r.send("download", what, got, got.max(size));
+    Ok(())
+}
+
+pub(crate) fn sha256_file(r: &Reporter, path: &Path) -> Result<String, String> {
+    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let total = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    let mut done = 0u64;
+    loop {
+        let n = file.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        done += n as u64;
+        if done % (16 << 20) < n as u64 {
+            r.send("check", "Checking the file's sha256", done, total);
+        }
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+/// Windows' own `tar.exe` (libarchive), which reads zip and 7z.
+pub(crate) fn unpack(r: &Reporter, archive: &Path, into: &Path) -> Result<(), String> {
+    let _ = std::fs::remove_dir_all(into);
+    std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
+    r.send("unpack", "Unpacking", 0, 0);
+    let windows = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let out = Command::new(windows.join("System32").join("tar.exe"))
+        .arg("-xf")
+        .arg(archive)
+        .arg("-C")
+        .arg(into)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("tar.exe could not start: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("Could not unpack: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(())
+}
+
+/// Archives often hold one folder (`Larp\`, `repo-main\`): that folder is the content.
+pub(crate) fn content_root(dir: &Path) -> PathBuf {
+    let mut dir = dir.to_path_buf();
+    for _ in 0..3 {
+        let entries: Vec<_> = std::fs::read_dir(&dir).map(|d| d.flatten().collect()).unwrap_or_default();
+        if entries.len() == 1 && entries[0].file_type().is_ok_and(|t| t.is_dir()) {
+            dir = entries[0].path();
+        } else {
+            break;
+        }
+    }
+    dir
+}
+
+/// Copies a folder's content over another, keeping what is only in the target.
+pub(crate) fn copy_over(from: &Path, to: &Path) -> Result<u64, String> {
+    std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    let mut count = 0;
+    for entry in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
+        let target = to.join(entry.file_name());
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+            count += copy_over(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target).map_err(|e| format!("{}: {e}", target.display()))?;
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+pub(crate) fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Programs and start scripts in `app\` (two levels deep), with the one to start picked.
+pub(crate) fn survey(install: &mut Install) {
+    let app = build_dir(&install.id).join("app");
+    let mut exes = Vec::new();
+    let mut scripts = Vec::new();
+    let skip_dirs = ["cache", "data", "logs", "dlss", "fsr", "D3D12", "shader-replace", "mods"];
+    fn walk(base: &Path, dir: &Path, depth: u32, skip: &[&str], exes: &mut Vec<String>, scripts: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if depth < 2 && !skip.iter().any(|s| s.eq_ignore_ascii_case(&name)) {
+                    walk(base, &path, depth + 1, skip, exes, scripts);
+                }
+                continue;
+            }
+            let rel = path.strip_prefix(base).map(|p| p.to_string_lossy().into_owned()).unwrap_or(name.clone());
+            let lower = name.to_ascii_lowercase();
+            if lower.ends_with(".exe") && !lower.contains("unins") && !lower.contains("crashpad") && !lower.starts_with("vc_redist") {
+                exes.push(rel);
+            } else if lower.ends_with(".bat") || lower.ends_with(".cmd") {
+                scripts.push(rel);
+            }
+        }
+    }
+    walk(&app, &app, 0, &skip_dirs, &mut exes, &mut scripts);
+    exes.sort();
+    scripts.sort();
+    if install.exe.is_empty() || !exes.contains(&install.exe) {
+        // The emulator, not a helper: larp first, then a name like the repository's, then the biggest.
+        let repo_name = install.repo.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+        let stem = |p: &String| Path::new(p).file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        let size = |p: &String| std::fs::metadata(app.join(p)).map(|m| m.len()).unwrap_or(0);
+        install.exe = exes
+            .iter()
+            .find(|p| stem(p) == "larp")
+            .or_else(|| exes.iter().find(|p| !repo_name.is_empty() && stem(p) == repo_name))
+            .or_else(|| exes.iter().max_by_key(|p| size(p)))
+            .cloned()
+            .unwrap_or_default();
+    }
+    if install.args.trim().is_empty() {
+        install.args = crate::play::DEFAULT_ARGS.to_owned();
+    }
+    install.exes = exes;
+    install.scripts = scripts;
+    // A build with its own launch script is started through it, so its options.ini and
+    // switches apply; the choice stays once made.
+    restore_saves(&install.id);
+    install.has_script = install.launch_script().is_some();
+    if install.launch != "script" && install.launch != "exe" {
+        install.launch = if install.launch_script().is_some() { "script" } else { "exe" }.into();
+    }
+    if install.launch == "script" && install.launch_script().is_none() {
+        install.launch = "exe".into();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Release install
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+pub struct ReleaseFile {
+    id: String,
+    name: String,
+    repo: String,
+    tag: String,
+    asset: String,
+    url: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    digest: String,
+}
+
+#[tauri::command]
+pub fn install_release(app: AppHandle, jobs: tauri::State<Jobs>, file: ReleaseFile) -> Result<(), String> {
+    if !valid_id(&file.id) || !net::valid_repo(&file.repo) {
+        return Err("not a build the launcher knows".into());
+    }
+    if net::flagged(&file.repo) {
+        return Err("PortWatch flags this repository as malware; the launcher will not install it".into());
+    }
+    // Only files from the build's own GitHub releases.
+    let prefix = format!("https://github.com/{}/releases/download/", file.repo);
+    if !file.url.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase()) || file.asset.contains(['/', '\\']) || file.asset.contains("..") {
+        return Err("that file is not from the build's GitHub releases".into());
+    }
+    let lower = file.asset.to_ascii_lowercase();
+    if ![".zip", ".7z", ".exe", ".tar.gz", ".tgz"].iter().any(|e| lower.ends_with(e)) {
+        return Err("the launcher can install .zip, .7z and .exe release files".into());
+    }
+    start_job(&app, &jobs, &file.id.clone(), move |r| {
+        let dir = build_dir(&file.id);
+        let archive = dir.join("download").join(&file.asset);
+        download(r, &file.url, &archive, file.size, &format!("Downloading {}", file.asset))?;
+        let sha = sha256_file(r, &archive)?;
+        let want = file.digest.trim_start_matches("sha256:").to_ascii_lowercase();
+        if !want.is_empty() && want != sha {
+            let _ = std::fs::remove_file(&archive);
+            return Err(format!("The file's sha256 is {sha}, GitHub lists {want}. Not installed."));
+        }
+        let app_dir = dir.join("app");
+        if lower.ends_with(".exe") {
+            std::fs::create_dir_all(&app_dir).map_err(|e| e.to_string())?;
+            std::fs::copy(&archive, app_dir.join(&file.asset)).map_err(|e| e.to_string())?;
+        } else {
+            let staging = dir.join("staging");
+            unpack(r, &archive, &staging)?;
+            r.send("copy", "Putting the files in place", 0, 0);
+            // Over what is there: an UPDATE zip only holds the new program, and the build's
+            // cache, data and settings stay.
+            copy_over(&content_root(&staging), &app_dir)?;
+            let _ = std::fs::remove_dir_all(&staging);
+        }
+        let _ = std::fs::remove_dir_all(dir.join("download"));
+        let mut install = load(&file.id).unwrap_or_default();
+        install.id = file.id.clone();
+        install.name = file.name.clone();
+        install.repo = file.repo.clone();
+        install.kind = "release".into();
+        install.version = file.tag.clone();
+        install.asset = file.asset.clone();
+        install.sha256 = sha.clone();
+        install.installed = now();
+        survey(&mut install);
+        save(&install)?;
+        Ok(format!("Installed {} {}", file.name, file.tag))
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Source build
+// ---------------------------------------------------------------------------
+
+/// cargo, from PATH or rustup's usual place.
+pub fn cargo_path() -> Option<PathBuf> {
+    let home = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join(".cargo")));
+    if let Some(home) = home {
+        let c = home.join("bin").join("cargo.exe");
+        if c.exists() {
+            return Some(c);
+        }
+    }
+    let out = Command::new("where").arg("cargo.exe").stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).lines().next().map(|l| PathBuf::from(l.trim())).filter(|p| p.exists())
+}
+
+/// Visual Studio's C++ build tools (the linker Rust needs on Windows), through vswhere.
+fn msvc_found() -> bool {
+    let pf = std::env::var_os("ProgramFiles(x86)").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
+    let vswhere = pf.join("Microsoft Visual Studio").join("Installer").join("vswhere.exe");
+    let Ok(out) = Command::new(vswhere)
+        .args(["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    else {
+        return false;
+    };
+    !String::from_utf8_lossy(&out.stdout).trim().is_empty()
+}
+
+#[derive(Serialize)]
+pub struct Toolchain {
+    cargo: Option<String>,
+    version: String,
+    msvc: bool,
+}
+
+#[tauri::command]
+pub async fn toolchain() -> Toolchain {
+    tauri::async_runtime::spawn_blocking(|| {
+        let cargo = cargo_path();
+        let version = cargo
+            .as_ref()
+            .and_then(|c| Command::new(c).arg("--version").stdin(Stdio::null()).creation_flags(CREATE_NO_WINDOW).output().ok())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            .unwrap_or_default();
+        Toolchain { cargo: cargo.map(|c| c.display().to_string()), version, msvc: msvc_found() }
+    })
+    .await
+    .unwrap_or(Toolchain { cargo: None, version: String::new(), msvc: false })
+}
+
+/// Runs cargo and sends its lines; the count of crates compiled is the progress.
+fn cargo_build(r: &Reporter, cargo: &Path, src: &Path, target: &Path, log: &Path) -> Result<(), String> {
+    let mut child = Command::new(cargo)
+        .args(["build", "--release", "--color", "never"])
+        .current_dir(src)
+        .env("CARGO_TARGET_DIR", target)
+        .env("CARGO_TERM_PROGRESS_WHEN", "never")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| format!("cargo could not start: {e}"))?;
+    r.job.pid.store(child.id(), Ordering::Relaxed);
+    let mut file = std::fs::File::create(log).ok();
+    // cargo's progress is on stderr; build scripts may print on stdout.
+    let out = child.stdout.take();
+    let out_thread = std::thread::spawn(move || {
+        let mut lines = Vec::new();
+        if let Some(out) = out {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                lines.push(line);
+            }
+        }
+        lines
+    });
+    let mut compiled = 0u64;
+    let mut tail: Vec<String> = Vec::new();
+    if let Some(err) = child.stderr.take() {
+        for line in BufReader::new(err).lines().map_while(Result::ok) {
+            if let Some(f) = file.as_mut() {
+                use std::io::Write;
+                let _ = writeln!(f, "{line}");
+            }
+            if line.trim_start().starts_with("Compiling") {
+                compiled += 1;
+            }
+            tail.push(line.clone());
+            if tail.len() > 40 {
+                tail.remove(0);
+            }
+            r.line("build", line, compiled);
+        }
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let _ = out_thread.join();
+    r.job.pid.store(0, Ordering::Relaxed);
+    if r.cancelled() {
+        return Err("Cancelled".into());
+    }
+    if !status.success() {
+        let why = tail.iter().rev().find(|l| l.starts_with("error")).cloned().unwrap_or_else(|| "cargo stopped with an error".into());
+        return Err(format!("The build failed: {why}. The whole output is in {}", log.display()));
+    }
+    Ok(())
+}
+
+/// A compiled replacement shader. The repository's `shaders/replace` is the source; a release
+/// ships the `.dxil` files, and LarpCity will not start without those.
+pub(crate) fn has_dxil(dir: &Path) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else { return false };
+    rd.flatten().any(|e| {
+        let path = e.path();
+        if path.is_dir() {
+            has_dxil(&path)
+        } else {
+            path.extension().is_some_and(|x| x.eq_ignore_ascii_case("dxil"))
+        }
+    })
+}
+
+/// The runtime folders a release has beside the program (DLSS, FSR, the D3D12 Agility SDK,
+/// and the compiled replacement shaders). A source build has none: they are taken from
+/// another installed build that has them.
+fn borrow_runtime(id: &str, bin: &Path) -> Vec<String> {
+    let mut taken = Vec::new();
+    for folder in ["dlss", "fsr", "D3D12", "shader-replace"] {
+        let dest = bin.join(folder);
+        if folder == "shader-replace" {
+            if has_dxil(&dest) {
+                continue;
+            }
+        } else if dest.exists() {
+            continue;
+        }
+        let donor = all()
+            .into_iter()
+            .filter(|i| i.id != id)
+            .map(|i| build_dir(&i.id).join("app").join("bin").join(folder))
+            .find(|p| if folder == "shader-replace" { has_dxil(p) } else { p.is_dir() });
+        if let Some(donor) = donor {
+            if copy_over(&donor, &bin.join(folder)).is_ok() {
+                taken.push(folder.to_owned());
+            }
+        }
+    }
+    taken
+}
+
+#[tauri::command]
+pub fn build_source(app: AppHandle, jobs: tauri::State<Jobs>, id: String, name: String, repo: String, branch: String) -> Result<(), String> {
+    if !valid_id(&id) || !net::valid_repo(&repo) || !net::valid_ref(&branch) {
+        return Err("not a build the launcher knows".into());
+    }
+    if net::flagged(&repo) {
+        return Err("PortWatch flags this repository as malware; the launcher will not build it".into());
+    }
+    let cargo = cargo_path().ok_or("Rust is not installed. Download it from https://rustup.rs/ and run the installer, then try again.")?;
+    if !msvc_found() {
+        return Err("The C++ build tools are missing (Rust needs their linker). Download Build Tools for Visual Studio from https://visualstudio.microsoft.com/visual-cpp-build-tools/ and install \"Desktop development with C++\", then try again.".into());
+    }
+    start_job(&app, &jobs, &id.clone(), move |r| {
+        let dir = build_dir(&id);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        r.send("download", "Asking GitHub for the newest commit", 0, 0);
+        let commit = net::branch_commit(&repo, &branch).unwrap_or_default();
+        let zip = dir.join("download").join("source.zip");
+        let url = format!("https://codeload.github.com/{repo}/zip/refs/heads/{branch}");
+        download(r, &url, &zip, 0, &format!("Downloading the source of {repo} ({branch})"))?;
+        let staging = dir.join("staging");
+        unpack(r, &zip, &staging)?;
+        let src = dir.join("src");
+        let _ = std::fs::remove_dir_all(&src);
+        std::fs::rename(content_root(&staging), &src).map_err(|e| format!("could not move the source in place: {e}"))?;
+        let _ = std::fs::remove_dir_all(&staging);
+        let _ = std::fs::remove_dir_all(dir.join("download"));
+        if !src.join("Cargo.toml").exists() {
+            return Err("This source has no Cargo.toml at its top: the launcher only builds Rust projects.".into());
+        }
+
+        r.send("build", "Building with cargo (the first build takes a while)", 0, 0);
+        let logs = dir.join("app").join("logs");
+        std::fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
+        let target = dir.join("target");
+        cargo_build(r, &cargo, &src, &target, &logs.join("build.log"))?;
+
+        r.send("copy", "Putting the programs in place", 0, 0);
+        let bin = dir.join("app").join("bin");
+        std::fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
+        let mut made = 0;
+        for e in std::fs::read_dir(target.join("release")).map_err(|e| e.to_string())?.flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")) {
+                std::fs::copy(&p, bin.join(e.file_name())).map_err(|e| e.to_string())?;
+                made += 1;
+            }
+        }
+        if made == 0 {
+            return Err("cargo finished but made no program".into());
+        }
+        // Replacement shaders that ship as source in the repository.
+        let replace = src.join("shaders").join("replace");
+        if replace.is_dir() && !bin.join("shader-replace").exists() {
+            let _ = copy_over(&replace, &bin.join("shader-replace"));
+        }
+        let borrowed = borrow_runtime(&id, &bin);
+
+        let mut install = load(&id).unwrap_or_default();
+        install.id = id.clone();
+        install.name = name.clone();
+        install.repo = repo.clone();
+        install.kind = "source".into();
+        install.version = branch.clone();
+        install.asset = commit.clone();
+        install.sha256 = String::new();
+        install.installed = now();
+        survey(&mut install);
+        save(&install)?;
+        let mut text = format!("Built {name} from {branch}");
+        if !commit.is_empty() {
+            text.push_str(&format!(" ({})", &commit[..7]));
+        }
+        if !borrowed.is_empty() {
+            text.push_str(&format!(". Took {} from another installed build", borrowed.join(", ")));
+        }
+        Ok(text)
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Library
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn installed() -> Vec<Install> {
+    all()
+}
+
+#[derive(Deserialize)]
+pub struct LaunchChoice {
+    id: String,
+    /// "script" or "exe".
+    launch: String,
+    exe: String,
+    args: String,
+    prefs: BuildPrefs,
+}
+
+/// How Play starts a build. The program must be one found in the build, the command line
+/// goes to it as arguments (never through a shell), and the script mode needs the build's
+/// own `bin\launch.ps1`.
+#[tauri::command]
+pub fn set_launch(choice: LaunchChoice) -> Result<Install, String> {
+    let mut install = load(&choice.id).ok_or("not installed")?;
+    if !install.exes.contains(&choice.exe) {
+        return Err("that program is not part of this build".into());
+    }
+    match choice.launch.as_str() {
+        "script" if install.launch_script().is_none() => return Err(r"this build has no bin\launch.ps1".into()),
+        "script" | "exe" => {}
+        _ => return Err("launch is script or exe".into()),
+    }
+    if choice.args.len() > 2000 || choice.args.contains(['\r', '\n', '\0']) {
+        return Err("the command line is one line of at most 2000 characters".into());
+    }
+    if !choice.prefs.console.is_empty() && choice.prefs.console != "series-s" && choice.prefs.console != "series-x" {
+        return Err("console is series-s or series-x".into());
+    }
+    install.launch = choice.launch;
+    install.exe = choice.exe;
+    install.args = choice.args;
+    install.prefs = choice.prefs;
+    save(&install)?;
+    Ok(install)
+}
+
+/// Looks at `app\` again (after files were added by hand).
+#[tauri::command]
+pub fn rescan(id: String) -> Result<Install, String> {
+    let mut install = load(&id).ok_or("not installed")?;
+    survey(&mut install);
+    save(&install)?;
+    Ok(install)
+}
+
+/// Removes a build: its program, cache, data and source. The window asks first.
+#[tauri::command]
+pub fn uninstall(state: tauri::State<crate::AppState>, jobs: tauri::State<Jobs>, id: String) -> Result<(), String> {
+    if !valid_id(&id) || load(&id).is_none() {
+        return Err("not installed".into());
+    }
+    if jobs.0.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&id) {
+        return Err("this build is being installed".into());
+    }
+    if crate::play::running_id(&state).as_deref() == Some(id.as_str()) {
+        return Err("this build is running".into());
+    }
+    keep_saves(&id)?;
+    std::fs::remove_dir_all(build_dir(&id)).map_err(|e| e.to_string())
+}
+
+/// Where an uninstalled build's saves go: `saves\<id>-<time>\data`.
+fn saves_dir() -> PathBuf {
+    crate::root().join("saves")
+}
+
+/// Moves the build's `app\data` (saves and settings for larp builds) out before it is deleted.
+fn keep_saves(id: &str) -> Result<(), String> {
+    let data = build_dir(id).join("app").join("data");
+    let has_any = std::fs::read_dir(&data).map(|mut d| d.next().is_some()).unwrap_or(false);
+    if !has_any {
+        return Ok(());
+    }
+    let to = saves_dir().join(format!("{id}-{}", now()));
+    std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+    std::fs::rename(&data, to.join("data")).map_err(|e| format!("could not keep the saves, so nothing was deleted: {e}"))
+}
+
+/// Puts the newest kept saves of this build back, if the build has none of its own.
+fn restore_saves(id: &str) {
+    let data = build_dir(id).join("app").join("data");
+    if data.exists() {
+        return;
+    }
+    let prefix = format!("{id}-");
+    let Ok(entries) = std::fs::read_dir(saves_dir()) else { return };
+    let newest = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let at: u64 = name.strip_prefix(&prefix)?.parse().ok()?;
+            Some((at, e.path()))
+        })
+        .max_by_key(|(at, _)| *at);
+    if let Some((_, dir)) = newest {
+        if std::fs::rename(dir.join("data"), &data).is_ok() {
+            let _ = std::fs::remove_dir(&dir);
+        }
+    }
+}

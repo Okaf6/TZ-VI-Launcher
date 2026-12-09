@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portwatch-data"
+description = "Enables the portwatch_data command without any pre-configured scope."
+commands.allow = ["portwatch_data"]
+
+[[permission]]
+identifier = "deny-portwatch-data"
+description = "Denies the portwatch_data command without any pre-configured scope."
+commands.deny = ["portwatch_data"]

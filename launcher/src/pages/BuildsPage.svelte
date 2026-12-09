@@ -1,0 +1,139 @@
+<script lang="ts">
+  import { Search, RefreshCw, ArrowUpCircle } from "@lucide/svelte";
+  import { app } from "$lib/stores/app.svelte";
+  import { jobs } from "$lib/stores/jobs.svelte";
+  import { portwatch } from "$lib/stores/portwatch.svelte";
+  import { blocked, fpsOf, modeOf, scoreOf, type RtMode } from "$lib/services/portwatch";
+  import { ago, num, pct } from "$lib/services/format";
+  import Segmented from "$lib/components/ui/Segmented.svelte";
+  import Button from "$lib/components/ui/Button.svelte";
+  import Badge from "$lib/components/ui/Badge.svelte";
+  import Empty from "$lib/components/ui/Empty.svelte";
+  import { imageKey } from "$lib/stores/images.svelte";
+  import Cover from "$lib/components/ui/Cover.svelte";
+  import BuildSheet from "$lib/components/builds/BuildSheet.svelte";
+
+  let query = $state("");
+
+  const rows = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    return portwatch.list.filter((e) => !q || e.name.toLowerCase().includes(q) || (e.repo ?? "").toLowerCase().includes(q));
+  });
+  const open = $derived(app.detail ? (portwatch.byKey(app.detail) ?? installedEntry(app.detail)) : null);
+
+  function installedEntry(id: string) {
+    const i = app.installs.find((x) => x.id === id);
+    return i ? { key: i.id, name: i.name, repo: i.repo, pw: null, effort: null } : null;
+  }
+
+  $effect(() => {
+    if (!portwatch.data && !portwatch.loading) void portwatch.load();
+  });
+</script>
+
+<div class="page-glow flex h-full flex-col">
+  <div class="flex items-end gap-4 px-8 pt-8 pb-5">
+    <div class="flex-1">
+      <h1 class="font-display text-[28px] leading-tight font-semibold">Builds</h1>
+      <p class="mt-1 text-muted">
+        Every build PortWatch tracks, ranked by players' reports.
+        {#if portwatch.data}<span class="text-faint">Updated {ago(portwatch.data.age)}.</span>{/if}
+      </p>
+    </div>
+    <Segmented
+      label="Ray tracing"
+      value={portwatch.rt}
+      options={[
+        { value: "off" as RtMode, label: "RT off" },
+        { value: "on" as RtMode, label: "RT on" },
+      ]}
+      onChange={(v) => (portwatch.rt = v)}
+    />
+    <label class="flex h-8 w-60 items-center gap-2 rounded-md border border-line bg-surface-2 px-2.5 focus-within:border-accent">
+      <Search class="size-3.5 text-faint" />
+      <input bind:value={query} placeholder="Search builds" class="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint" />
+    </label>
+    <Button variant="ghost" busy={portwatch.loading} onclick={() => void portwatch.load(true)} aria-label="Refresh"><RefreshCw class="size-3.5" /></Button>
+  </div>
+
+  <div class="min-h-0 flex-1 overflow-y-auto px-8 pb-8">
+    {#if portwatch.error && !portwatch.data?.community}
+      <Empty title="PortWatch did not answer" body={portwatch.error} tone="bad">
+        <Button onclick={() => void portwatch.load(true)}>Try again</Button>
+      </Empty>
+    {:else if !portwatch.data && portwatch.loading}
+      <div class="flex flex-col gap-1.5">
+        {#each Array(8) as _, i (i)}<div class="h-12 animate-pulse rounded-md bg-surface"></div>{/each}
+      </div>
+    {:else}
+      <table class="w-full border-separate border-spacing-0 text-[13px]">
+        <thead class="sticky top-0 z-10 bg-bg text-left eyebrow">
+          <tr>
+            <th class="border-b border-line py-2 pr-3 pl-3 font-semibold">#</th>
+            <th class="border-b border-line py-2 pr-3 font-semibold">Build</th>
+            <th class="border-b border-line py-2 pr-3 text-right font-semibold">Score</th>
+            <th class="border-b border-line py-2 pr-3 text-right font-semibold">FPS</th>
+            <th class="border-b border-line py-2 pr-3 text-right font-semibold">Works</th>
+            <th class="border-b border-line py-2 pr-3 text-right font-semibold">Testers</th>
+            <th class="border-b border-line py-2 pr-3 font-semibold">State</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each rows as e, n (e.key)}
+            {@const m = modeOf(e.pw, portwatch.rt)}
+            {@const why = blocked(portwatch.data, e)}
+            {@const inst = app.installs.find((i) => i.id === e.key)}
+            <tr class="group cursor-pointer {why ? 'opacity-55' : ''}" onclick={() => (app.detail = e.key)}>
+              <td class="border-b border-line py-2.5 pr-3 pl-3 text-faint tabular group-hover:bg-surface">{n + 1}</td>
+              <td class="border-b border-line py-2.5 pr-3 group-hover:bg-surface">
+                <div class="flex items-center gap-3">
+                  <Cover name={e.name} art={imageKey(e.repo, e.effort)} class="h-9 w-14 shrink-0 rounded-md" />
+                  <div class="min-w-0">
+                    <p class="truncate font-medium">{e.name}</p>
+                    <p class="truncate text-xs text-faint">{e.repo ?? "no public source"}</p>
+                  </div>
+                </div>
+              </td>
+              <td class="border-b border-line py-2.5 pr-3 text-right group-hover:bg-surface">
+                {#if scoreOf(m) !== null}
+                  {@const sc = scoreOf(m) ?? 0}
+                  <span class="inline-block min-w-11 rounded-md px-1.5 py-0.5 text-center font-semibold tabular {sc >= 75 ? 'bg-ok/12 text-ok' : sc >= 50 ? 'bg-warn/12 text-warn' : 'bg-bad/12 text-bad'}">{num(sc)}</span>
+                {:else}<span class="text-faint">—</span>{/if}
+              </td>
+              <td class="border-b border-line py-2.5 pr-3 group-hover:bg-surface">
+                <div class="flex items-center justify-end gap-2">
+                  {#if fpsOf(m) !== null}<span class="h-1 w-14 overflow-hidden rounded-full bg-surface-3"><span class="block h-full rounded-full bg-accent" style:width="{Math.min(100, ((fpsOf(m) ?? 0) / 40) * 100)}%"></span></span>{/if}
+                  <span class="w-9 text-right tabular">{num(fpsOf(m))}</span>
+                </div>
+              </td>
+              <td class="border-b border-line py-2.5 pr-3 text-right tabular group-hover:bg-surface">{pct(m?.worksShare)}</td>
+              <td class="border-b border-line py-2.5 pr-3 text-right text-muted tabular group-hover:bg-surface">{m?.testers ?? "—"}</td>
+              <td class="border-b border-line py-2.5 pr-3 group-hover:bg-surface">
+                <div class="flex items-center gap-1.5">
+                  {#if jobs.running(e.key)}
+                    <Badge tone="accent">Working…</Badge>
+                  {:else if inst}
+                    <Badge tone="ok">Installed</Badge>
+                    {#if app.hasUpdate(inst.id)}<ArrowUpCircle class="size-4 text-accent-strong" aria-label="Update available" />{/if}
+                  {:else if why}
+                    <Badge tone="bad">{why}</Badge>
+                  {:else if e.featured}
+                    <Badge tone="accent">Featured</Badge>
+                  {/if}
+                </div>
+              </td>
+            </tr>
+          {:else}
+            <tr><td colspan="7" class="py-10 text-center text-muted">No build matches “{query}”.</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    {/if}
+  </div>
+</div>
+
+{#if open}
+  {#key open.key}
+    <BuildSheet entry={open} onClose={() => (app.detail = null)} />
+  {/key}
+{/if}

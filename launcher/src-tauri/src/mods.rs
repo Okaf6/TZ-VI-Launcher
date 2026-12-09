@@ -1,0 +1,815 @@
+//! Mods. The catalog is fixed here, so the window can only ask for mods the launcher knows,
+//! from their own release pages. Each is installed the way its README says:
+//!
+//! - Menyoo DX12 (joeplenty/menyoo-dx12): `dxgi.dll` and `menyooStuff\` beside the build's
+//!   program (`bin\` in larp builds). A `dxgi.dll` already there is kept as `dxgi_chain.dll`,
+//!   which Menyoo loads after itself, and put back on uninstall.
+//! - Kerosene (ACDevkit/Kerosene): its `-larp.zip` holds `bin\` (a small `xinput1_4.dll`
+//!   loader) and `mods\` (`ViceHook.dll`, `Kerosene.asi`, `Kerosene\`), copied into the build.
+//! - Script Hook VI (Geckomacabre/Script-Hook-VI): `ScriptHookVI.dll` into the build's
+//!   `data\shvi\`, its plugins in `scripts\` (on) and `scripts-off\` (off). Needs a larp build
+//!   with the Script Hook VI host and a `natives.txt` made from your own game.
+//! - ViceX (Draco/ViceX-Larp on git.gtahub.st): one program that finds the running game and
+//!   loads itself into it. Kept once for all builds; checked against the release's
+//!   `SHA256SUMS.txt`, and started with a build when that build says so.
+//!
+//! Files a mod adds are recorded in the build's `install.json`, so uninstalling removes those
+//! and nothing else.
+
+use std::path::{Component, Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use tauri::AppHandle;
+
+use crate::install::{self, build_dir, Jobs, Reporter};
+use crate::net::{self, Release};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Host {
+    GitHub,
+    GtaHub,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Beside the build's program (Menyoo).
+    Beside,
+    /// The zip's `bin\` and `mods\` into the build (Kerosene).
+    Tree,
+    /// Into `data\shvi\` (Script Hook VI).
+    Shvi,
+    /// A program of its own, kept once for all builds (ViceX).
+    Tool,
+}
+
+struct ModDef {
+    id: &'static str,
+    name: &'static str,
+    author: &'static str,
+    about: &'static str,
+    host: Host,
+    repo: &'static str,
+    kind: Kind,
+    /// The release file to take.
+    asset: fn(&str) -> bool,
+    /// Where the menu opens.
+    keys: &'static str,
+}
+
+const CATALOG: &[ModDef] = &[
+    ModDef {
+        id: "menyoo",
+        name: "Menyoo DX12",
+        author: "joeplenty",
+        about: "Mod menu and trainer drawn over the game: spooner, vehicles, wardrobe, weather, co-op.",
+        host: Host::GitHub,
+        repo: "joeplenty/menyoo-dx12",
+        kind: Kind::Beside,
+        asset: |n| n.starts_with("menyoo-dx12-") && n.ends_with("-windows-x64.zip"),
+        keys: "F7, or RB + D-pad left",
+    },
+    ModDef {
+        id: "kerosene",
+        name: "Kerosene",
+        author: "ACDevkit",
+        about: "Mod menu on the ViceHook script hook. The larp package: works on larp, larp-amd and their forks.",
+        host: Host::GitHub,
+        repo: "ACDevkit/Kerosene",
+        kind: Kind::Tree,
+        asset: |n| n.starts_with("kerosene-") && n.ends_with("-larp.zip"),
+        keys: "F5 under larp",
+    },
+    ModDef {
+        id: "shvi",
+        name: "Script Hook VI",
+        author: "Geckomacabre",
+        about: "Plugin scripts (*.asi) in the manner of Script Hook V. Needs a larp build with its host and a natives.txt made from your own game.",
+        host: Host::GitHub,
+        repo: "Geckomacabre/Script-Hook-VI",
+        kind: Kind::Shvi,
+        asset: |n| n == "scripthookvi.dll" || (n.contains("scripthookvi") && n.ends_with(".zip")),
+        keys: "Each plugin has its own",
+    },
+    ModDef {
+        id: "vicex",
+        name: "ViceX",
+        author: "Draco",
+        about: "Trainer that loads itself into the running game, drawn in its own window over it. For darner and larp.",
+        host: Host::GtaHub,
+        repo: "Draco/ViceX-Larp",
+        kind: Kind::Tool,
+        asset: |n| n.starts_with("vicex-") && n.ends_with(".exe"),
+        keys: "See ViceX's page",
+    },
+];
+
+fn def(id: &str) -> Result<&'static ModDef, String> {
+    CATALOG.iter().find(|m| m.id == id).ok_or_else(|| "not a mod the launcher knows".into())
+}
+
+fn page(m: &ModDef) -> String {
+    match m.host {
+        Host::GitHub => format!("https://github.com/{}", m.repo),
+        Host::GtaHub => format!("{}/{}", net::GTAHUB, m.repo),
+    }
+}
+
+fn releases(m: &ModDef, force: bool) -> (Vec<Release>, Option<String>) {
+    let answer = match m.host {
+        Host::GitHub => net::github(m.repo, force),
+        Host::GtaHub => net::gtahub(m.repo, force),
+    };
+    let error = answer.get("error").and_then(|e| e.as_str()).map(str::to_owned);
+    (net::releases_in(&answer), error)
+}
+
+/// The newest release with a file for this mod, and that file.
+fn newest(m: &ModDef, force: bool) -> (Option<(Release, net::Asset)>, Option<String>) {
+    let (list, error) = releases(m, force);
+    let found = list.into_iter().find_map(|r| {
+        let a = r.assets.iter().find(|a| (m.asset)(&a.name.to_ascii_lowercase())).cloned()?;
+        Some((r, a))
+    });
+    (found, error)
+}
+
+/// What a mod put into a build.
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+pub struct ModRecord {
+    pub id: String,
+    pub version: String,
+    /// Paths relative to the build's `app\`.
+    pub files: Vec<String>,
+    /// A `dxgi.dll` that was there before and was renamed to `dxgi_chain.dll`, relative to `app\`.
+    #[serde(default)]
+    pub chained: Option<String>,
+    pub installed: u64,
+}
+
+// ---------------------------------------------------------------------------
+// The tool kept once (ViceX)
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct ToolRecord {
+    pub version: String,
+    pub file: String,
+    pub sha256: String,
+}
+
+fn tool_dir(id: &str) -> PathBuf {
+    crate::root().join("tools").join(id)
+}
+
+pub fn tool(id: &str) -> Option<ToolRecord> {
+    let text = std::fs::read(tool_dir(id).join("tool.json")).ok()?;
+    serde_json::from_slice(&text).ok()
+}
+
+/// The ViceX program, if installed and still where it was put.
+pub fn vicex_exe() -> Option<PathBuf> {
+    let t = tool("vicex")?;
+    let p = tool_dir("vicex").join(&t.file);
+    p.exists().then_some(p)
+}
+
+// ---------------------------------------------------------------------------
+// Catalog
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+pub struct ModInfo {
+    id: &'static str,
+    name: &'static str,
+    author: &'static str,
+    about: &'static str,
+    kind: Kind,
+    keys: &'static str,
+    page: String,
+    /// The newest release with a file for this mod.
+    latest: Option<String>,
+    published: Option<String>,
+    file: Option<String>,
+    size: u64,
+    error: Option<String>,
+    /// For ViceX: the version kept, if any.
+    tool: Option<String>,
+}
+
+fn catalog(force: bool) -> Vec<ModInfo> {
+    CATALOG
+        .iter()
+        .map(|m| {
+            let (found, error) = newest(m, force);
+            ModInfo {
+                id: m.id,
+                name: m.name,
+                author: m.author,
+                about: m.about,
+                kind: m.kind,
+                keys: m.keys,
+                page: page(m),
+                latest: found.as_ref().map(|(r, _)| r.tag.clone()),
+                published: found.as_ref().and_then(|(r, _)| r.published.clone()),
+                file: found.as_ref().map(|(_, a)| a.name.clone()),
+                size: found.as_ref().map(|(_, a)| a.size).unwrap_or(0),
+                error,
+                tool: if m.kind == Kind::Tool { tool(m.id).map(|t| t.version) } else { None },
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn mod_catalog(force: Option<bool>) -> Vec<ModInfo> {
+    let force = force.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || catalog(force)).await.unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------
+// Install
+// ---------------------------------------------------------------------------
+
+/// A relative path that stays inside its folder: no `..`, no root, no drive.
+pub fn safe_rel(rel: &str) -> Option<PathBuf> {
+    let p = Path::new(rel);
+    if rel.is_empty() || p.is_absolute() || rel.contains(':') {
+        return None;
+    }
+    p.components().all(|c| matches!(c, Component::Normal(_))).then(|| p.to_path_buf())
+}
+
+/// Copies `from` into `to`, adding each file's path (relative to `base`) to `files`.
+fn copy_recorded(from: &Path, to: &Path, base: &Path, files: &mut Vec<String>) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    for entry in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
+        let target = to.join(entry.file_name());
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+            copy_recorded(&entry.path(), &target, base, files)?;
+        } else {
+            std::fs::copy(entry.path(), &target).map_err(|e| format!("{}: {e}", target.display()))?;
+            if let Ok(rel) = target.strip_prefix(base) {
+                let rel = rel.to_string_lossy().into_owned();
+                if !files.contains(&rel) {
+                    files.push(rel);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The first folder (depth 3) that holds `name`.
+fn find_dir_with(dir: &Path, name: &str, depth: u32) -> Option<PathBuf> {
+    if dir.join(name).is_file() {
+        return Some(dir.to_path_buf());
+    }
+    if depth == 0 {
+        return None;
+    }
+    std::fs::read_dir(dir).ok()?.flatten().filter(|e| e.path().is_dir()).find_map(|e| find_dir_with(&e.path(), name, depth - 1))
+}
+
+fn is_larp(install: &install::Install) -> bool {
+    Path::new(&install.exe).file_stem().is_some_and(|s| s.to_string_lossy().to_ascii_lowercase().starts_with("larp"))
+}
+
+/// Downloads a mod's file into the build's (or the tool's) download folder and checks it.
+fn fetch(r: &Reporter, m: &ModDef, release: &Release, asset: &net::Asset, into: &Path) -> Result<PathBuf, String> {
+    let prefix = match m.host {
+        Host::GitHub => format!("https://github.com/{}/releases/download/", m.repo),
+        Host::GtaHub => format!("{}/{}/releases/download/", net::GTAHUB, m.repo),
+    };
+    if !asset.url.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase()) || asset.name.contains(['/', '\\']) || asset.name.contains("..") {
+        return Err("that file is not from the mod's own releases".into());
+    }
+    let file = into.join(&asset.name);
+    install::download(r, &asset.url, &file, asset.size, &format!("Downloading {}", asset.name))?;
+    let sha = install::sha256_file(r, &file)?;
+    // GitHub lists a digest; ViceX's releases carry a SHA256SUMS.txt.
+    let mut want = asset.digest.clone().unwrap_or_default().trim_start_matches("sha256:").to_ascii_lowercase();
+    if want.is_empty() {
+        if let Some(sums) = release.assets.iter().find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt")) {
+            if sums.url.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase()) {
+                let text = net::text_of(&sums.url)?;
+                want = text
+                    .lines()
+                    .find_map(|l| {
+                        let mut parts = l.split_whitespace();
+                        let hash = parts.next()?;
+                        let name = parts.next()?.trim_start_matches('*');
+                        name.eq_ignore_ascii_case(&asset.name).then(|| hash.to_ascii_lowercase())
+                    })
+                    .ok_or("SHA256SUMS.txt does not list this file")?;
+            }
+        }
+    }
+    if !want.is_empty() && want != sha {
+        let _ = std::fs::remove_file(&file);
+        return Err(format!("{} has sha256 {sha}, its release lists {want}. Not installed.", asset.name));
+    }
+    Ok(file)
+}
+
+fn install_into_build(r: &Reporter, m: &ModDef, build: &str, force: bool) -> Result<String, String> {
+    let mut inst = install::load(build).ok_or("the build is not installed")?;
+    if !is_larp(&inst) && m.kind != Kind::Beside {
+        return Err(format!("{} is made for larp builds; this build runs {}", m.name, inst.exe));
+    }
+    r.send("download", "Asking for the newest release", 0, 0);
+    let (found, error) = newest(m, force);
+    let (release, asset) = found.ok_or_else(|| error.unwrap_or_else(|| format!("{} has no release file yet", m.name)))?;
+    let dir = build_dir(build);
+    let app = dir.join("app");
+    let work = dir.join("mod-download");
+    let file = fetch(r, m, &release, &asset, &work)?;
+
+    // A reinstall or update replaces the old record (its files are overwritten or removed).
+    let old = inst.mods.iter().position(|x| x.id == m.id).map(|i| inst.mods.remove(i));
+    let mut rec = ModRecord { id: m.id.into(), version: release.tag.clone(), installed: install::now(), ..ModRecord::default() };
+    rec.chained = old.as_ref().and_then(|o| o.chained.clone());
+
+    let is_zip = asset.name.to_ascii_lowercase().ends_with(".zip");
+    let staging = work.join("unpacked");
+    let root = if is_zip {
+        install::unpack(r, &file, &staging)?;
+        install::content_root(&staging)
+    } else {
+        work.clone()
+    };
+    r.send("copy", "Putting the files in place", 0, 0);
+    match m.kind {
+        Kind::Beside => {
+            let src = find_dir_with(&root, "dxgi.dll", 3).ok_or("the zip has no dxgi.dll")?;
+            let exe_dir = app.join(&inst.exe).parent().map(Path::to_path_buf).unwrap_or_else(|| app.clone());
+            let ours = old.as_ref().is_some_and(|o| o.files.iter().any(|f| f.to_ascii_lowercase().ends_with("dxgi.dll")));
+            let target = exe_dir.join("dxgi.dll");
+            if target.exists() && !ours {
+                let chain = exe_dir.join("dxgi_chain.dll");
+                if chain.exists() {
+                    return Err("this build already has a dxgi.dll and a dxgi_chain.dll; move one away first".into());
+                }
+                std::fs::rename(&target, &chain).map_err(|e| e.to_string())?;
+                rec.chained = chain.strip_prefix(&app).ok().map(|p| p.to_string_lossy().into_owned());
+            }
+            std::fs::copy(src.join("dxgi.dll"), &target).map_err(|e| e.to_string())?;
+            rec.files.push(target.strip_prefix(&app).map_err(|e| e.to_string())?.to_string_lossy().into_owned());
+            for extra in ["menyooStuff", "menyooConfig.ini"] {
+                let p = src.join(extra);
+                if p.is_dir() {
+                    copy_recorded(&p, &exe_dir.join(extra), &app, &mut rec.files)?;
+                } else if p.is_file() && !exe_dir.join(extra).exists() {
+                    // The user's own config stays on update.
+                    std::fs::copy(&p, exe_dir.join(extra)).map_err(|e| e.to_string())?;
+                    rec.files.push(exe_dir.join(extra).strip_prefix(&app).map_err(|e| e.to_string())?.to_string_lossy().into_owned());
+                }
+            }
+        }
+        Kind::Tree => {
+            let mut any = false;
+            for part in ["bin", "mods"] {
+                let p = root.join(part);
+                if p.is_dir() {
+                    copy_recorded(&p, &app.join(part), &app, &mut rec.files)?;
+                    any = true;
+                }
+            }
+            if !any {
+                return Err("the zip has no bin or mods folder".into());
+            }
+        }
+        Kind::Shvi => {
+            let shvi = app.join("data").join("shvi");
+            std::fs::create_dir_all(shvi.join("scripts")).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(shvi.join("scripts-off")).map_err(|e| e.to_string())?;
+            let src = find_dir_with(&root, "ScriptHookVI.dll", 3).ok_or("no ScriptHookVI.dll in the release")?;
+            std::fs::copy(src.join("ScriptHookVI.dll"), shvi.join("ScriptHookVI.dll")).map_err(|e| e.to_string())?;
+            rec.files.push(r"data\shvi\ScriptHookVI.dll".into());
+        }
+        Kind::Tool => unreachable!(),
+    }
+    let _ = std::fs::remove_dir_all(&work);
+    // Files the old version had that the new one does not: removed.
+    if let Some(old) = old {
+        for f in old.files.iter().filter(|f| !rec.files.contains(f)) {
+            if let Some(rel) = safe_rel(f) {
+                let _ = std::fs::remove_file(app.join(rel));
+            }
+        }
+    }
+    let text = format!("{} {} is in {}", m.name, rec.version, inst.name);
+    inst.mods.push(rec);
+    install::save(&inst)?;
+    Ok(text)
+}
+
+fn install_tool(r: &Reporter, m: &ModDef, force: bool) -> Result<String, String> {
+    r.send("download", "Asking for the newest release", 0, 0);
+    let (found, error) = newest(m, force);
+    let (release, asset) = found.ok_or_else(|| error.unwrap_or_else(|| format!("{} has no release file yet", m.name)))?;
+    let dir = tool_dir(m.id);
+    let work = dir.join("download");
+    let file = fetch(r, m, &release, &asset, &work)?;
+    let sha = install::sha256_file(r, &file)?;
+    let old = tool(m.id);
+    std::fs::rename(&file, dir.join(&asset.name)).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&work);
+    if let Some(old) = old.filter(|o| o.file != asset.name) {
+        let _ = std::fs::remove_file(dir.join(old.file));
+    }
+    let rec = ToolRecord { version: release.tag.clone(), file: asset.name.clone(), sha256: sha };
+    std::fs::write(dir.join("tool.json"), serde_json::to_vec_pretty(&rec).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(format!("{} {} is ready. Turn it on in a build's settings to start it with that build.", m.name, rec.version))
+}
+
+pub fn job_id(mod_id: &str, build: &str) -> String {
+    if build.is_empty() {
+        format!("mod-{mod_id}")
+    } else {
+        format!("mod-{mod_id}-{build}")
+    }
+}
+
+#[tauri::command]
+pub fn mod_install(app: AppHandle, jobs: tauri::State<Jobs>, mod_id: String, build: String) -> Result<String, String> {
+    let m = def(&mod_id)?;
+    let job = if m.kind == Kind::Tool {
+        job_id(m.id, "")
+    } else {
+        if !install::valid_id(&build) || install::load(&build).is_none() {
+            return Err("pick an installed build".into());
+        }
+        job_id(m.id, &build)
+    };
+    let id = job.clone();
+    install::start_job(&app, &jobs, &job, move |r| if m.kind == Kind::Tool { install_tool(r, m, true) } else { install_into_build(r, m, &build, true) })?;
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn mod_uninstall(state: tauri::State<crate::AppState>, mod_id: String, build: String) -> Result<(), String> {
+    let m = def(&mod_id)?;
+    if m.kind == Kind::Tool {
+        if crate::play::running_id(&state).is_some() {
+            return Err("close the game first".into());
+        }
+        let dir = tool_dir(m.id);
+        return if dir.exists() { std::fs::remove_dir_all(dir).map_err(|e| e.to_string()) } else { Ok(()) };
+    }
+    if crate::play::running_id(&state).as_deref() == Some(build.as_str()) {
+        return Err("close the game first".into());
+    }
+    let mut inst = install::load(&build).ok_or("not installed")?;
+    let pos = inst.mods.iter().position(|x| x.id == m.id).ok_or("this mod is not in this build")?;
+    let rec = inst.mods.remove(pos);
+    let app = build_dir(&build).join("app");
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for f in &rec.files {
+        if let Some(rel) = safe_rel(f) {
+            let p = app.join(&rel);
+            let _ = std::fs::remove_file(&p);
+            // Also its switched-off copy.
+            let _ = std::fs::remove_file(PathBuf::from(format!("{}.off", p.display())));
+            if let Some(parent) = p.parent() {
+                dirs.push(parent.to_path_buf());
+            }
+        }
+    }
+    // Folders the mod made and left empty (deepest first); the build's own stay.
+    dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+    dirs.dedup();
+    for d in dirs {
+        let mut cur = d;
+        while cur.starts_with(&app) && cur != app && !["bin", "mods", "data"].iter().any(|k| cur == app.join(k)) {
+            if std::fs::remove_dir(&cur).is_err() {
+                break;
+            }
+            match cur.parent() {
+                Some(p) => cur = p.to_path_buf(),
+                None => break,
+            }
+        }
+    }
+    if let Some(chained) = rec.chained.as_deref().and_then(safe_rel) {
+        let chain = app.join(&chained);
+        let back = chain.with_file_name("dxgi.dll");
+        if chain.exists() && !back.exists() {
+            let _ = std::fs::rename(chain, back);
+        }
+    }
+    install::save(&inst)
+}
+
+// ---------------------------------------------------------------------------
+// A build's mods folder
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+pub struct ModFile {
+    /// Relative to `app\`, as it is now (with `.off`, or in `scripts-off\`).
+    rel: String,
+    name: String,
+    on: bool,
+    size: u64,
+    /// "mods" (the build's mods folder, off = `.off`) or "shvi" (scripts / scripts-off).
+    place: &'static str,
+    /// The catalog mod that put it there, if one did.
+    from: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct BuildMods {
+    /// The build has a place for mods (a larp build: `mods\`, `data\shvi\scripts\`).
+    supports: bool,
+    files: Vec<ModFile>,
+    installed: Vec<ModRecord>,
+    shvi: bool,
+    natives: bool,
+}
+
+fn list_dir(app: &Path, dir: &Path, place: &'static str, on: bool, exts: &[&str], records: &[ModRecord], out: &mut Vec<ModFile>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let path = e.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        let lower = name.to_ascii_lowercase();
+        let (base, is_on) = match lower.strip_suffix(".off") {
+            Some(b) => (b.to_owned(), false),
+            None => (lower.clone(), on),
+        };
+        if !exts.iter().any(|x| base.ends_with(x)) {
+            continue;
+        }
+        let rel = path.strip_prefix(app).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        let plain = rel.trim_end_matches(".off").replace(r"\scripts-off\", r"\scripts\");
+        let from = records.iter().find(|r| r.files.iter().any(|f| f.eq_ignore_ascii_case(&plain))).map(|r| r.id.clone());
+        out.push(ModFile {
+            rel,
+            name: name.trim_end_matches(".off").to_owned(),
+            on: is_on,
+            size: e.metadata().map(|m| m.len()).unwrap_or(0),
+            place,
+            from,
+        });
+    }
+}
+
+#[tauri::command]
+pub fn build_mods(id: String) -> Result<BuildMods, String> {
+    let inst = install::load(&id).ok_or("not installed")?;
+    let app = build_dir(&id).join("app");
+    let supports = is_larp(&inst);
+    let mut files = Vec::new();
+    list_dir(&app, &app.join("mods"), "mods", true, &[".asi", ".dll"], &inst.mods, &mut files);
+    let shvi = app.join("data").join("shvi");
+    list_dir(&app, &shvi.join("scripts"), "shvi", true, &[".asi"], &inst.mods, &mut files);
+    list_dir(&app, &shvi.join("scripts-off"), "shvi", false, &[".asi"], &inst.mods, &mut files);
+    files.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+    Ok(BuildMods {
+        supports,
+        files,
+        installed: inst.mods.clone(),
+        shvi: shvi.join("ScriptHookVI.dll").exists(),
+        natives: shvi.join("natives.txt").exists(),
+    })
+}
+
+/// Turns a mod file on or off the way its folder does it: `.off` in `mods\`, a move between
+/// `scripts\` and `scripts-off\` for Script Hook VI plugins.
+#[tauri::command]
+pub fn set_mod_file(state: tauri::State<crate::AppState>, id: String, rel: String, on: bool) -> Result<BuildMods, String> {
+    if crate::play::running_id(&state).as_deref() == Some(id.as_str()) {
+        return Err("close the game first".into());
+    }
+    let listed = build_mods(id.clone())?;
+    let file = listed.files.iter().find(|f| f.rel == rel).ok_or("not a mod file of this build")?;
+    if file.on == on {
+        return Ok(listed);
+    }
+    let app = build_dir(&id).join("app");
+    let from = app.join(safe_rel(&rel).ok_or("bad path")?);
+    let to = match (file.place, on) {
+        ("mods", true) => PathBuf::from(from.display().to_string().trim_end_matches(".off")),
+        ("mods", false) => PathBuf::from(format!("{}.off", from.display())),
+        (_, true) => app.join("data").join("shvi").join("scripts").join(&file.name),
+        (_, false) => app.join("data").join("shvi").join("scripts-off").join(&file.name),
+    };
+    if to.exists() {
+        return Err(format!("{} is there twice; remove one copy by hand", file.name));
+    }
+    std::fs::rename(&from, &to).map_err(|e| e.to_string())?;
+    build_mods(id)
+}
+
+fn setting_name(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    ["ini", "cfg", "conf", "xml", "json", "txt", "toml"].iter().any(|e| n.ends_with(&format!(".{e}")))
+}
+
+fn push_setting(path: &Path, rel: String, out: &mut Vec<ModSetting>) {
+    if out.iter().any(|s| s.rel == rel) {
+        return;
+    }
+    let Ok(meta) = std::fs::metadata(path) else { return };
+    if !meta.is_file() || meta.len() > 256 * 1024 || !setting_name(&rel) {
+        return;
+    }
+    let Ok(bytes) = std::fs::read(path) else { return };
+    if bytes.contains(&0) {
+        return;
+    }
+    out.push(ModSetting { rel, text: String::from_utf8_lossy(&bytes).into_owned() });
+}
+
+fn walk_settings(dir: &Path, base: &Path, out: &mut Vec<ModSetting>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let path = e.path();
+        if path.is_dir() {
+            walk_settings(&path, base, out);
+        } else if let Ok(rel) = path.strip_prefix(base) {
+            push_setting(&path, rel.to_string_lossy().replace('/', "\\"), out);
+        }
+    }
+}
+
+/// The text files a mod can be set up with, before the game starts.
+/// An empty `mod_id` is every settings file you dropped into `mods\` and `data\shvi`.
+fn setting_files(id: &str, mod_id: &str) -> Result<Vec<ModSetting>, String> {
+    let mut out = Vec::new();
+    if def(mod_id).is_ok_and(|m| m.kind == Kind::Tool) {
+        let dir = tool_dir(mod_id);
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for e in entries.flatten() {
+                push_setting(&e.path(), e.file_name().to_string_lossy().into_owned(), &mut out);
+            }
+        }
+        out.sort_by(|a, b| a.rel.to_ascii_lowercase().cmp(&b.rel.to_ascii_lowercase()));
+        return Ok(out);
+    }
+    if !install::valid_id(id) || install::load(id).is_none() {
+        return Err("not a build".into());
+    }
+    let app = build_dir(id).join("app");
+    if mod_id.is_empty() {
+        walk_settings(&app.join("mods"), &app, &mut out);
+        walk_settings(&app.join("data").join("shvi"), &app, &mut out);
+    } else if let Some(rec) = install::load(id).and_then(|i| i.mods.into_iter().find(|m| m.id == mod_id)) {
+        for rel in rec.files {
+            let Some(safe) = safe_rel(&rel) else { continue };
+            push_setting(&app.join(&safe), rel.replace('/', "\\"), &mut out);
+        }
+    } else {
+        return Err("this mod is not in the build".into());
+    }
+    out.sort_by(|a, b| a.rel.to_ascii_lowercase().cmp(&b.rel.to_ascii_lowercase()));
+    Ok(out)
+}
+
+#[derive(Serialize)]
+pub struct ModSetting {
+    rel: String,
+    text: String,
+}
+
+#[tauri::command]
+pub fn mod_settings(id: String, mod_id: String) -> Result<Vec<ModSetting>, String> {
+    setting_files(&id, &mod_id)
+}
+
+#[tauri::command]
+pub fn save_mod_setting(state: tauri::State<crate::AppState>, id: String, mod_id: String, rel: String, text: String) -> Result<(), String> {
+    if !id.is_empty() && crate::play::running_id(&state).as_deref() == Some(id.as_str()) {
+        return Err("close the game first".into());
+    }
+    if text.len() > 256 * 1024 || text.contains('\0') {
+        return Err("that settings file is too large".into());
+    }
+    let known = setting_files(&id, &mod_id)?;
+    let rel = rel.replace('/', "\\");
+    if !known.iter().any(|s| s.rel == rel) {
+        return Err("not a settings file of this mod".into());
+    }
+    let path = if def(&mod_id).is_ok_and(|m| m.kind == Kind::Tool) {
+        let name = safe_rel(&rel).ok_or("bad path")?;
+        if name.components().count() != 1 {
+            return Err("bad path".into());
+        }
+        tool_dir(&mod_id).join(name)
+    } else {
+        build_dir(&id).join("app").join(safe_rel(&rel).ok_or("bad path")?)
+    };
+    std::fs::write(&path, text.replace('\n', "\r\n").replace("\r\r\n", "\r\n")).map_err(|e| e.to_string())
+}
+
+/// Mods with a newer release than the one in the build (from the cached release lists).
+pub fn mod_updates(inst: &install::Install) -> Vec<(String, String)> {
+    inst.mods
+        .iter()
+        .filter_map(|rec| {
+            let m = def(&rec.id).ok()?;
+            let (found, _) = newest(m, false);
+            let (release, _) = found?;
+            (release.tag != rec.version).then(|| (rec.id.clone(), release.tag))
+        })
+        .collect()
+}
+
+pub fn shvi_installed(id: &str) -> bool {
+    build_dir(id).join("app").join("data").join("shvi").join("ScriptHookVI.dll").exists()
+}
+
+
+// ------------------------------------------------------------------ PortWatch's mod list
+
+/// Which builds players say a mod works on.
+#[derive(Serialize)]
+pub struct PwWorks {
+    /// PortWatch's build key (`cnf` is LarpCity, `larp-amd`, …).
+    build: String,
+    name: String,
+    yes: u64,
+    n: u64,
+}
+
+/// One mod from PortWatch's Mods page.
+#[derive(Serialize)]
+pub struct PwMod {
+    id: String,
+    name: String,
+    repo: String,
+    category: String,
+    likes: u64,
+    stars: u64,
+    description: String,
+    lead: String,
+    release: Option<String>,
+    released: Option<String>,
+    works: Vec<PwWorks>,
+    /// The launcher's own catalog entry for the same repository: it can install that one.
+    catalog: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct PwMods {
+    mods: Vec<PwMod>,
+    age: u64,
+    error: Option<String>,
+}
+
+fn pw_mods(force: bool) -> PwMods {
+    let (value, age, error) = net::portwatch_mods(force);
+    let text = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").chars().take(600).collect::<String>();
+    let count = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0);
+    let mods = value
+        .get("mods")
+        .and_then(|m| m.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let repo = text(m, "repo");
+            // Only a plain GitHub repository, never one PortWatch flags, never an archived or stale one.
+            if !net::valid_repo(&repo) || net::flagged(&repo) || m.get("stale").and_then(|s| s.as_bool()) == Some(true) {
+                return None;
+            }
+            let gh = m.get("gh").cloned().unwrap_or_default();
+            if gh.get("archived").and_then(|a| a.as_bool()) == Some(true) {
+                return None;
+            }
+            let works = m
+                .get("works")
+                .and_then(|w| w.as_array())
+                .into_iter()
+                .flatten()
+                .map(|w| PwWorks { build: text(w, "build"), name: text(w, "name"), yes: count(w, "yes"), n: count(w, "n") })
+                .collect();
+            let catalog = CATALOG.iter().find(|d| matches!(d.host, Host::GitHub) && d.repo.eq_ignore_ascii_case(&repo)).map(|d| d.id.to_owned());
+            Some(PwMod {
+                id: text(m, "id"),
+                name: text(m, "name"),
+                category: text(m, "category"),
+                likes: count(m, "likes"),
+                stars: count(&gh, "stars"),
+                description: text(&gh, "description"),
+                lead: text(&gh, "lead"),
+                release: gh.get("release").map(|r| text(r, "tag")).filter(|s| !s.is_empty()),
+                released: gh.get("release").map(|r| text(r, "at")).filter(|s| !s.is_empty()),
+                works,
+                catalog,
+                repo,
+            })
+        })
+        .collect();
+    PwMods { mods, age, error }
+}
+
+#[tauri::command]
+pub async fn portwatch_mods(force: Option<bool>) -> PwMods {
+    let force = force.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || pw_mods(force)).await.unwrap_or(PwMods { mods: Vec::new(), age: 0, error: Some("could not read".into()) })
+}

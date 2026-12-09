@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-nv-profile"
+description = "Enables the nv_profile command without any pre-configured scope."
+commands.allow = ["nv_profile"]
+
+[[permission]]
+identifier = "deny-nv-profile"
+description = "Denies the nv_profile command without any pre-configured scope."
+commands.deny = ["nv_profile"]

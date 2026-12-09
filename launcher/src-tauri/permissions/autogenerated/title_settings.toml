@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-title-settings"
+description = "Enables the title_settings command without any pre-configured scope."
+commands.allow = ["title_settings"]
+
+[[permission]]
+identifier = "deny-title-settings"
+description = "Denies the title_settings command without any pre-configured scope."
+commands.deny = ["title_settings"]

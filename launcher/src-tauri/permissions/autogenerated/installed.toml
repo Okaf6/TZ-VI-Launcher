@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-installed"
+description = "Enables the installed command without any pre-configured scope."
+commands.allow = ["installed"]
+
+[[permission]]
+identifier = "deny-installed"
+description = "Denies the installed command without any pre-configured scope."
+commands.deny = ["installed"]

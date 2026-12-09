@@ -1,0 +1,663 @@
+//! Starting an installed build, the way the build itself starts.
+//!
+//! - **script**: larp-family packages ship `bin\launch.ps1`, which their `series-s.cmd` and
+//!   `series-x.cmd` run. It reads `game-dir.txt` and `options.ini`, sets its own `LARP_`
+//!   switches and writes `logs\play.log`. The launcher runs that same script (`-SeriesS` for a
+//!   Series S, `-Intro` to keep the intro), so the build's own settings apply.
+//! - **exe**: the build's program with a command line (`{game_exe}`, `{game_dir}` and
+//!   `{console}` filled in). larp programs also get the `LARP_` folders and controls that
+//!   larp's start scripts set.
+//!
+//! A thread watches the game; when it ends, the session (time, how it ended, frame rate from
+//! the log) is recorded and the window is told with a `run` event.
+
+use std::io::{Read, Seek, SeekFrom};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::install::{self, build_dir};
+use crate::{sessions, AppState, CREATE_NO_WINDOW};
+
+pub const DEFAULT_ARGS: &str = r#"run "{game_exe}" --console {console} --execute"#;
+pub const TITLE_EXE: &str = "game_scarlett_master.exe";
+
+pub struct Run {
+    pub child: Child,
+    pub id: String,
+    /// What the launcher captured (the script's or the program's own output).
+    pub log: PathBuf,
+    /// The game's log: `logs\play.log` for the script, else the same as `log`.
+    pub game_log: PathBuf,
+    pub started: u64,
+    pub name: String,
+    pub version: String,
+    pub console: String,
+    pub launch: String,
+    pub extra: Option<Child>,
+    /// Reads the game's window title once a second (its frame rate, and whether it is in front).
+    pub watch: Option<crate::fps::Watch>,
+    pub app_dir: PathBuf,
+    pub exe: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Config {
+    #[serde(default)]
+    pub game_dir: String,
+    /// "series-s" or "series-x".
+    #[serde(default = "series_s")]
+    pub console: String,
+    /// "mnk", "xbox" or "ps".
+    #[serde(default = "mnk")]
+    pub controls: String,
+    #[serde(default)]
+    pub selected: String,
+    #[serde(default = "no")]
+    pub minimize: bool,
+    /// The window's accent colour.
+    #[serde(default = "violet")]
+    pub accent: String,
+    /// The player's shared save folder (the game's `saves`), or "" for each build's own.
+    #[serde(default)]
+    pub save_dir: String,
+}
+
+fn series_s() -> String {
+    "series-s".into()
+}
+fn mnk() -> String {
+    "mnk".into()
+}
+fn violet() -> String {
+    "violet".into()
+}
+fn no() -> bool {
+    false
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { game_dir: String::new(), console: series_s(), controls: mnk(), selected: String::new(), minimize: false, accent: violet(), save_dir: String::new() }
+    }
+}
+
+fn config_path() -> PathBuf {
+    crate::root().join("launcher.json")
+}
+
+pub fn config() -> Config {
+    std::fs::read(config_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Written to a new file first, then moved over the old one, so a crash mid-write never
+/// leaves half a file.
+pub(crate) fn save_config(c: &Config) -> Result<(), String> {
+    std::fs::create_dir_all(crate::root()).map_err(|e| e.to_string())?;
+    let tmp = config_path().with_extension("json.new");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(c).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, config_path()).map_err(|e| e.to_string())
+}
+
+pub fn running_id(state: &AppState) -> Option<String> {
+    state.run.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.id.clone())
+}
+
+#[derive(Serialize)]
+pub struct Status {
+    version: String,
+    config: Config,
+    game_ok: bool,
+    running: Option<String>,
+    started: Option<u64>,
+    root: String,
+}
+
+fn status_of(state: &AppState) -> Status {
+    let config = config();
+    let game_ok = !config.game_dir.is_empty() && Path::new(&config.game_dir).join(TITLE_EXE).exists();
+    let (running, started) = {
+        let guard = state.run.lock().unwrap_or_else(|e| e.into_inner());
+        (guard.as_ref().map(|r| r.id.clone()), guard.as_ref().map(|r| r.started))
+    };
+    Status { version: env!("CARGO_PKG_VERSION").into(), game_ok, running, started, root: crate::root().display().to_string(), config }
+}
+
+#[tauri::command]
+pub fn launcher_status(state: tauri::State<AppState>) -> Status {
+    status_of(&state)
+}
+
+#[tauri::command]
+pub async fn choose_game(app: AppHandle) -> Result<Status, String> {
+    let picked = tauri::async_runtime::spawn_blocking(|| rfd::FileDialog::new().set_title("The folder with game_scarlett_master.exe").pick_folder())
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(dir) = picked {
+        if !dir.join(TITLE_EXE).exists() {
+            return Err(format!("{TITLE_EXE} is not in {}", dir.display()));
+        }
+        let mut c = config();
+        c.game_dir = dir.display().to_string();
+        save_config(&c)?;
+    }
+    let state = app.state::<AppState>();
+    Ok(status_of(&state))
+}
+
+#[derive(Deserialize)]
+pub struct Choices {
+    console: Option<String>,
+    controls: Option<String>,
+    selected: Option<String>,
+    minimize: Option<bool>,
+    accent: Option<String>,
+}
+
+#[tauri::command]
+pub fn set_choices(state: tauri::State<AppState>, choices: Choices) -> Result<Status, String> {
+    let mut c = config();
+    if let Some(v) = choices.console.filter(|v| v == "series-s" || v == "series-x") {
+        c.console = v;
+    }
+    if let Some(v) = choices.controls.filter(|v| ["mnk", "xbox", "ps"].contains(&v.as_str())) {
+        c.controls = v;
+    }
+    if let Some(v) = choices.selected.filter(|v| v.is_empty() || install::valid_id(v)) {
+        c.selected = v;
+    }
+    if let Some(v) = choices.minimize {
+        c.minimize = v;
+    }
+    if let Some(v) = choices.accent.filter(|v| ["violet", "pink", "cyan", "lime", "amber"].contains(&v.as_str())) {
+        c.accent = v;
+    }
+    save_config(&c)?;
+    Ok(status_of(&state))
+}
+
+/// Splits a command line on spaces, keeping "quoted parts" whole.
+fn split_args(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quoted = false;
+    let mut any = false;
+    for ch in line.chars() {
+        match ch {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if any {
+                    out.push(std::mem::take(&mut cur));
+                    any = false;
+                }
+            }
+            c => {
+                cur.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        out.push(cur);
+    }
+    out
+}
+
+pub fn is_larp(exe: &Path) -> bool {
+    exe.file_stem().is_some_and(|s| s.to_string_lossy().to_ascii_lowercase().starts_with("larp"))
+}
+
+/// Video memory from the last `play.log` (`vram_mb=`), else a fresh look at the
+/// card. The bool is whether that card is NVIDIA.
+pub(crate) fn card_vram(app_dir: &Path) -> (u32, bool) {
+    if let Ok(log) = std::fs::read_to_string(app_dir.join("logs").join("play.log")) {
+        let mut mb = None;
+        let mut nvidia = false;
+        for line in log.lines() {
+            if let Some(rest) = line.split("vram_mb=").nth(1) {
+                let n: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+                mb = n.parse().ok();
+            }
+            if line.contains("vendor=0x10de") {
+                nvidia = true;
+            }
+        }
+        if let Some(mb) = mb {
+            return (mb, nvidia);
+        }
+    }
+    let (gb, nvidia) = crate::system::card();
+    ((gb * 1024.0) as u32, nvidia)
+}
+
+/// larp reads the game folder from `game-dir.txt` beside its scripts (UTF-8, no BOM).
+fn write_game_dir(app_dir: &Path, game_dir: &str) {
+    let _ = std::fs::write(app_dir.join("game-dir.txt"), format!("{game_dir}\r\n"));
+}
+
+fn powershell() -> PathBuf {
+    let windows = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let own = windows.join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
+    if own.exists() {
+        own
+    } else {
+        PathBuf::from("powershell.exe")
+    }
+}
+
+#[tauri::command]
+pub fn play(app: AppHandle, state: tauri::State<AppState>, id: String) -> Result<Status, String> {
+    if let Some(other) = running_id(&state) {
+        return Err(format!("{other} is still running"));
+    }
+    let install = install::load(&id).ok_or("this build is not installed")?;
+    let c = config();
+    let game_exe = Path::new(&c.game_dir).join(TITLE_EXE);
+    if c.game_dir.is_empty() || !game_exe.exists() {
+        return Err("Choose the game folder first (Settings)".into());
+    }
+    let console = if install.prefs.console.is_empty() { c.console.clone() } else { install.prefs.console.clone() };
+    let app_dir = build_dir(&id).join("app");
+    replacement_shaders(&app_dir)?;
+    // Changes made while the game last ran, if the launcher closed before it did.
+    let _ = crate::options::apply_pending(&id);
+    // An 8 GB card with the title's full textures sits on a full stream pool,
+    // and the shadow copies then crash. Keys the menu already set are kept.
+    if app_dir.join("bin").join("larp.exe").is_file() {
+        let (mb, nvidia) = card_vram(&app_dir);
+        if mb > 0 && mb < 11_776 {
+            let _ = crate::options::ease_small_card(&id, nvidia);
+        }
+    }
+    write_game_dir(&app_dir, &c.game_dir);
+    let logs = app_dir.join("logs");
+    for sub in ["cache", "data", "logs"] {
+        let _ = std::fs::create_dir_all(app_dir.join(sub));
+    }
+    // The save folder: the build's own, or linked to the player's shared one.
+    crate::saves::link_build(&id)?;
+    let started = install::now();
+
+    let (mut cmd, log, game_log) = match (install.launch.as_str(), install.launch_script()) {
+        ("script", Some(script)) => {
+            let mut cmd = Command::new(powershell());
+            cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script);
+            if console == "series-s" {
+                cmd.arg("-SeriesS");
+            }
+            if install.prefs.intro {
+                cmd.arg("-Intro");
+            }
+            (cmd, logs.join("launcher.log"), logs.join("play.log"))
+        }
+        _ => {
+            if install.exe.is_empty() {
+                return Err("No program was found in this build".into());
+            }
+            let exe = app_dir.join(&install.exe);
+            if !exe.exists() {
+                return Err(format!("{} is missing; install the build again", install.exe));
+            }
+            let args: Vec<String> = split_args(if install.args.trim().is_empty() { DEFAULT_ARGS } else { &install.args })
+                .into_iter()
+                .map(|a| a.replace("{game_exe}", &game_exe.display().to_string()).replace("{game_dir}", &c.game_dir).replace("{console}", &console))
+                .collect();
+            let mut cmd = Command::new(&exe);
+            cmd.args(&args);
+            if is_larp(&exe) {
+                larp_env(&mut cmd, &exe, &app_dir, &c.controls);
+                if crate::mods::shvi_installed(&id) {
+                    cmd.env("LARP_SHVI", "1");
+                }
+            }
+            let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "build".into());
+            let log = logs.join(format!("{stem}-{console}-{started}.log"));
+            (cmd, log.clone(), log)
+        }
+    };
+    let out = std::fs::File::create(&log).map_err(|e| e.to_string())?;
+    let err = out.try_clone().map_err(|e| e.to_string())?;
+    cmd.current_dir(&app_dir).stdin(Stdio::null()).stdout(Stdio::from(out)).stderr(Stdio::from(err)).creation_flags(CREATE_NO_WINDOW);
+    let child = cmd.spawn().map_err(|e| format!("could not start {}: {e}", install.name))?;
+
+    // ViceX finds the game once it runs, so it can start right away.
+    let extra = if install.prefs.vicex {
+        crate::mods::vicex_exe().and_then(|exe| Command::new(&exe).current_dir(exe.parent().unwrap_or(Path::new("."))).spawn().ok())
+    } else {
+        None
+    };
+
+    *state.run.lock().unwrap_or_else(|e| e.into_inner()) = Some(Run {
+        child,
+        id: id.clone(),
+        log,
+        game_log,
+        started,
+        name: install.name.clone(),
+        version: install.version.clone(),
+        console,
+        launch: install.launch.clone(),
+        extra,
+        watch: Some(crate::fps::Watch::start(app_dir.clone())),
+        app_dir: app_dir.clone(),
+        exe: install.exe.clone(),
+    });
+    crate::quiet(true);
+    watch(app.clone());
+    let _ = app.emit("run", Some(id));
+    if c.minimize {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.minimize();
+        }
+    }
+    Ok(status_of(&state))
+}
+
+/// LarpCity stops at once when `bin\shader-replace` has none of the compiled shaders from its
+/// release. Those files are the built form of `shaders/replace` in the repository.
+fn replacement_shaders(app_dir: &Path) -> Result<(), String> {
+    let bin = app_dir.join("bin");
+    if !bin.join("larp.exe").is_file() {
+        return Ok(());
+    }
+    if install::has_dxil(&bin.join("shader-replace")) {
+        return Ok(());
+    }
+    Err("This build is missing its replacement shaders (bin\\shader-replace). LarpCity does not start without them. They come in the FULL release zip; shaders/replace in the repository is the source those files are built from.".into())
+}
+
+fn larp_env(cmd: &mut Command, exe: &Path, app_dir: &Path, controls: &str) {
+    let bin = exe.parent().unwrap_or(app_dir).to_path_buf();
+    cmd.env("LARP_CACHE_DIR", app_dir.join("cache"))
+        .env("LARP_DATA_DIR", app_dir.join("data"))
+        .env("LARP_DISPLAY_MODE", "borderless")
+        .env("LARP_PRELOAD_THREADS", "high");
+    for (var, folder) in [("LARP_DLSS_PATH", "dlss"), ("LARP_FSR_PATH", "fsr"), ("LARP_SHADER_REPLACE", "shader-replace")] {
+        if bin.join(folder).is_dir() {
+            cmd.env(var, bin.join(folder));
+        }
+    }
+    if app_dir.join("controls.ini").exists() {
+        cmd.env("LARP_CONTROLS_INI", app_dir.join("controls.ini"));
+    }
+    match controls {
+        "xbox" => {
+            cmd.env("LARP_CONTROLS", "pad").env("LARP_PROMPTS", "xbox").env("LARP_KEYBOARD_DRIVING", "0");
+        }
+        "ps" => {
+            cmd.env("LARP_CONTROLS", "pad").env("LARP_PROMPTS", "playstation").env("LARP_DS_TRIGGERS", "1").env("LARP_KEYBOARD_DRIVING", "0");
+        }
+        _ => {
+            cmd.env("LARP_CONTROLS", "mnk")
+                .env("LARP_PROMPTS", "keys")
+                .env("LARP_MOUSE_CAMERA", "direct")
+                .env("LARP_KEYBOARD_DRIVING", "1")
+                .env("LARP_VEHICLE_AUTO_CENTER", "0");
+        }
+    }
+}
+
+/// Waits for the game to end (or for Stop), then records the session.
+fn watch(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(800));
+        let state = app.state::<AppState>();
+        let ended = {
+            let mut guard = state.run.lock().unwrap_or_else(|e| e.into_inner());
+            match guard.as_mut().map(|r| r.child.try_wait()) {
+                None => return, // Stop took it.
+                Some(Ok(None)) => None,
+                Some(Ok(Some(status))) => guard.take().map(|r| (r, status.code())),
+                Some(Err(_)) => guard.take().map(|r| (r, None)),
+            }
+        };
+        if let Some((run, code)) = ended {
+            finish(&app, run, code, false);
+            return;
+        }
+    });
+}
+
+fn finish(app: &AppHandle, mut run: Run, code: Option<i32>, stopped: bool) {
+    if let Some(mut extra) = run.extra.take() {
+        crate::kill_tree(extra.id());
+        let _ = extra.wait();
+    }
+    crate::quiet(false);
+    // The game has written its settings for the last time: now the changes made in the
+    // launcher while it ran go in.
+    let _ = crate::options::apply_pending(&run.id);
+    let ended = install::now();
+    let window = run.watch.take().map(crate::fps::Watch::finish).unwrap_or_default();
+    let logs = crate::fps::session_logs(&run.app_dir, &[&run.game_log, &run.log], &run.exe, &run.id, run.started, ended);
+    let fps = crate::fps::session_stats(&logs, run.started, ended, &window);
+    let errors = sessions::errors_in(&logs[..logs.len().min(4)]);
+    sessions::add(sessions::Session {
+        build: run.id.clone(),
+        name: run.name.clone(),
+        version: run.version.clone(),
+        console: run.console.clone(),
+        launch: run.launch.clone(),
+        started: run.started,
+        ended,
+        exit_code: code,
+        ended_how: if stopped {
+            "stopped"
+        } else if code == Some(0) {
+            "closed"
+        } else {
+            "crashed"
+        }
+        .into(),
+        fps,
+        errors,
+        fps_from: 0,
+    });
+    let _ = app.emit("run", None::<String>);
+    if config().minimize {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+        }
+    }
+}
+
+#[tauri::command]
+pub fn stop(app: AppHandle, state: tauri::State<AppState>) -> Status {
+    let taken = state.run.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(mut run) = taken {
+        crate::kill_tree(run.child.id());
+        let code = run.child.wait().ok().and_then(|s| s.code());
+        finish(&app, run, code, true);
+    }
+    status_of(&state)
+}
+
+/// Opens one of the build's own start scripts in a console window of its own.
+#[tauri::command]
+pub fn run_script(id: String, script: String) -> Result<(), String> {
+    let install = install::load(&id).ok_or("not installed")?;
+    if !install.scripts.contains(&script) {
+        return Err("that script is not part of this build".into());
+    }
+    let app_dir = build_dir(&id).join("app");
+    let c = config();
+    if !c.game_dir.is_empty() {
+        write_game_dir(&app_dir, &c.game_dir);
+    }
+    let full = app_dir.join(crate::mods::safe_rel(&script).ok_or("bad path")?);
+    let dir = full.parent().unwrap_or(&app_dir).to_path_buf();
+    Command::new("cmd")
+        .raw_arg(format!("/c start \"\" /D \"{}\" \"{}\"", dir.display(), full.display()))
+        .stdin(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// larp's `nv-profile --mb N`: the NVIDIA driver's shader heap for this program (against
+/// 0x887A0005). Windows asks for Administrator itself.
+#[tauri::command]
+pub fn nv_profile(id: String, mb: u32) -> Result<(), String> {
+    if ![1024, 2048].contains(&mb) {
+        return Err("1024 or 2048".into());
+    }
+    let install = install::load(&id).ok_or("not installed")?;
+    let exe = build_dir(&id).join("app").join(&install.exe);
+    if !is_larp(&exe) {
+        return Err("only larp builds have nv-profile".into());
+    }
+    Command::new(powershell())
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Start-Process -FilePath $env:LAUNCH_EXE -ArgumentList 'nv-profile','--mb',$env:LAUNCH_MB -Verb RunAs -Wait",
+        ])
+        .env("LAUNCH_EXE", &exe)
+        .env("LAUNCH_MB", mb.to_string())
+        .stdin(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// The log to show for a build: the running game's, else the newest one written.
+fn newest_log(state: &AppState, id: &str) -> Option<PathBuf> {
+    if let Some(run) = state.run.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        if run.id == id {
+            let fresh = std::fs::metadata(&run.game_log)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .is_some_and(|t| t.as_secs() + 2 >= run.started);
+            return Some(if fresh { run.game_log.clone() } else { run.log.clone() });
+        }
+    }
+    let app_dir = build_dir(id).join("app");
+    [app_dir.join("logs"), app_dir.clone()]
+        .iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flat_map(|d| d.flatten())
+        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("log")))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .max_by_key(|(t, _)| *t)
+        .map(|(_, p)| p)
+}
+
+fn tail(path: &Path, bytes: u64) -> String {
+    let Ok(mut f) = std::fs::File::open(path) else { return String::new() };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let _ = f.seek(SeekFrom::Start(len.saturating_sub(bytes)));
+    let mut buf = Vec::new();
+    let _ = f.read_to_end(&mut buf);
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    if len > bytes {
+        text.split_once('\n').map(|(_, rest)| rest.to_owned()).unwrap_or(text)
+    } else {
+        text
+    }
+}
+
+#[derive(Serialize)]
+pub struct LogTail {
+    path: String,
+    text: String,
+    fps: Option<f64>,
+}
+
+#[tauri::command]
+pub fn log_tail(state: tauri::State<AppState>, id: String) -> LogTail {
+    let Some(path) = install::valid_id(&id).then(|| newest_log(&state, &id)).flatten() else {
+        return LogTail { path: String::new(), text: String::new(), fps: None };
+    };
+    let text = tail(&path, 160 * 1024);
+    // The game's window title first (every build shows its rate there), then the newest
+    // report line: LarpCity's start script sends those to the detailed log beside it.
+    let detail = tail(&sessions::detail_log(&path), 16 * 1024);
+    let fps = crate::fps::live().or_else(|| {
+        [detail.as_str(), text.as_str()]
+            .iter()
+            .find_map(|t| t.lines().rev().find_map(|l| crate::fps::frame_on_line(&sessions::plain_log(l)).map(|(f, _)| f)))
+    });
+    LogTail { path: path.display().to_string(), text, fps }
+}
+
+#[tauri::command]
+pub fn open_build(id: String, what: String) -> Result<(), String> {
+    if !install::valid_id(&id) || install::load(&id).is_none() {
+        return Err("not a build".into());
+    }
+    let app_dir = build_dir(&id).join("app");
+    let path = match what.as_str() {
+        "logs" => app_dir.join("logs"),
+        "src" => build_dir(&id).join("src"),
+        "mods" => app_dir.join("mods"),
+        "scripts" => app_dir.join("data").join("shvi").join("scripts"),
+        _ => app_dir,
+    };
+    let _ = std::fs::create_dir_all(&path);
+    Command::new("explorer").arg(path).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn open_game_dir() -> Result<(), String> {
+    let c = config();
+    if c.game_dir.is_empty() {
+        return Err("no game folder chosen".into());
+    }
+    Command::new("explorer").arg(&c.game_dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+pub struct Readme {
+    /// The file's path inside the build, e.g. `README.txt`.
+    name: String,
+    text: String,
+    markdown: bool,
+}
+
+/// The build's own README: in `app\` first (what the release ships), then `app\bin`,
+/// `app\docs`, and for source builds the source folder. Text only, at most 256 KB.
+#[tauri::command]
+pub fn build_readme(id: String) -> Option<Readme> {
+    if !install::valid_id(&id) {
+        return None;
+    }
+    let root = build_dir(&id);
+    let places = [root.join("app"), root.join("app").join("bin"), root.join("app").join("docs"), root.join("src")];
+    for dir in places {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let mut found: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .filter(|p| {
+                let n = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+                n.starts_with("readme") && (n.ends_with(".md") || n.ends_with(".txt") || n == "readme")
+            })
+            .collect();
+        // README.md before README.txt, shortest name (README before README-old) first.
+        found.sort_by_key(|p| {
+            let n = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+            (!n.ends_with(".md"), n.len())
+        });
+        if let Some(path) = found.into_iter().next() {
+            let Ok(bytes) = std::fs::read(&path) else { continue };
+            let bytes = &bytes[..bytes.len().min(256 * 1024)];
+            let name = path.strip_prefix(&root).map(|p| p.display().to_string()).unwrap_or_default();
+            let name = name.strip_prefix("app\\").unwrap_or(&name).to_owned();
+            let markdown = name.to_ascii_lowercase().ends_with(".md");
+            return Some(Readme { name, text: String::from_utf8_lossy(bytes).replace("\r\n", "\n"), markdown });
+        }
+    }
+    None
+}
