@@ -293,6 +293,19 @@ fn prepare(r: &Reporter, id: &str, exe_rel: &str, game_dir: &str) -> Result<Stri
     Ok("Shaders are ready".into())
 }
 
+/// Pipelines were empty at start: a larp build whose cache was cleared (or never built).
+/// Does not run the program, so Play is not held up by an `--help` check.
+pub fn shaders_cold(id: &str) -> bool {
+    if !install::valid_id(id) {
+        return false;
+    }
+    if build_dir(id).join("app").join("bin").join("larp.exe").is_file() {
+        let n = std::fs::read_to_string(larp_cache(id).join("drawn-pipelines.txt")).map(|t| t.lines().filter(|l| !l.trim().is_empty()).count()).unwrap_or(0);
+        return n == 0;
+    }
+    false
+}
+
 /// Starts the preload job (`shaders-<id>`).
 #[tauri::command]
 pub async fn shader_prepare(app: AppHandle, state: tauri::State<'_, crate::AppState>, jobs: tauri::State<'_, Jobs>, id: String) -> Result<String, String> {

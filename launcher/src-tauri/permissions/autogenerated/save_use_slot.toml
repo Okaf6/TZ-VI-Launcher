@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-use-slot"
+description = "Enables the save_use_slot command without any pre-configured scope."
+commands.allow = ["save_use_slot"]
+
+[[permission]]
+identifier = "deny-save-use-slot"
+description = "Denies the save_use_slot command without any pre-configured scope."
+commands.deny = ["save_use_slot"]

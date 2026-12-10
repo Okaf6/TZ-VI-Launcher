@@ -43,6 +43,8 @@ pub struct Run {
     pub watch: Option<crate::fps::Watch>,
     pub app_dir: PathBuf,
     pub exe: String,
+    /// Picture, mods and shaders as they were when the game started.
+    pub setup: sessions::Setup,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -62,6 +64,9 @@ pub struct Config {
     /// The window's accent colour.
     #[serde(default = "violet")]
     pub accent: String,
+    /// The window's theme. Colours and layout only.
+    #[serde(default = "night")]
+    pub theme: String,
     /// The player's shared save folder (the game's `saves`), or "" for each build's own.
     #[serde(default)]
     pub save_dir: String,
@@ -71,10 +76,28 @@ pub struct Config {
     /// Set once the notes present at the first check were marked seen without showing them.
     #[serde(default)]
     pub notes_ready: bool,
+    /// The window drawn on the game. Off until it is turned on in Settings.
+    #[serde(default)]
+    pub overlay: crate::overlay::OverlayCfg,
 }
 
 fn series_s() -> String {
     "series-s".into()
+}
+
+fn night() -> String {
+    "night".into()
+}
+
+pub(crate) fn known_theme(name: &str) -> bool {
+    matches!(
+        name,
+        "night" | "dusk" | "paper" | "harbor" | "signal" | "ember" | "terminal" | "poster" | "deck" | "compact"
+            | "ink" | "slate" | "midnight" | "glacier" | "ocean" | "moss" | "olive" | "wine" | "plum" | "neon"
+            | "blood" | "copper" | "rust" | "sunset" | "noir" | "sand" | "snow" | "rose" | "matcha" | "fog"
+            | "lavender" | "newsprint" | "billboard" | "arcade" | "cockpit" | "shelf" | "gallery" | "studio"
+            | "marquee" | "blueprint" | "carbon" | "pocket"
+    )
 }
 fn mnk() -> String {
     "mnk".into()
@@ -88,7 +111,7 @@ fn no() -> bool {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { game_dir: String::new(), console: series_s(), controls: mnk(), selected: String::new(), minimize: false, accent: violet(), save_dir: String::new(), seen_notes: Vec::new(), notes_ready: false }
+        Config { game_dir: String::new(), console: series_s(), controls: mnk(), selected: String::new(), minimize: false, accent: violet(), theme: night(), save_dir: String::new(), seen_notes: Vec::new(), notes_ready: false, overlay: crate::overlay::OverlayCfg::default() }
     }
 }
 
@@ -164,10 +187,12 @@ pub struct Choices {
     selected: Option<String>,
     minimize: Option<bool>,
     accent: Option<String>,
+    theme: Option<String>,
+    overlay: Option<crate::overlay::OverlayCfg>,
 }
 
 #[tauri::command]
-pub fn set_choices(state: tauri::State<AppState>, choices: Choices) -> Result<Status, String> {
+pub fn set_choices(app: AppHandle, state: tauri::State<AppState>, choices: Choices) -> Result<Status, String> {
     let mut c = config();
     if let Some(v) = choices.console.filter(|v| v == "series-s" || v == "series-x") {
         c.console = v;
@@ -184,12 +209,28 @@ pub fn set_choices(state: tauri::State<AppState>, choices: Choices) -> Result<St
     if let Some(v) = choices.accent.filter(|v| ["violet", "pink", "cyan", "lime", "amber"].contains(&v.as_str())) {
         c.accent = v;
     }
+    if let Some(v) = choices.theme.filter(|v| known_theme(v)) {
+        c.theme = v;
+    }
+    if let Some(mut v) = choices.overlay {
+        if !crate::overlay::known_corner(&v.corner) {
+            v.corner = "tl".into();
+        }
+        if !crate::overlay::known_style(&v.style) {
+            v.style = "compact".into();
+        }
+        if !crate::overlay::known_color(&v.color) {
+            v.color = "white".into();
+        }
+        c.overlay = v;
+    }
     save_config(&c)?;
+    crate::overlay::sync(&app);
     Ok(status_of(&state))
 }
 
 /// Splits a command line on spaces, keeping "quoted parts" whole.
-fn split_args(line: &str) -> Vec<String> {
+pub(crate) fn split_args(line: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut quoted = false;
@@ -287,7 +328,7 @@ fn play_now(app: AppHandle, state: &AppState, id: String, no_mods: bool) -> Resu
 
 fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<Status, String> {
     let id = id.to_owned();
-    let install = install::load(&id).ok_or("this build is not installed")?;
+    let mut install = install::load(&id).ok_or("this build is not installed")?;
     let c = config();
     let game_exe = Path::new(&c.game_dir).join(TITLE_EXE);
     if c.game_dir.is_empty() || !game_exe.exists() {
@@ -295,28 +336,41 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
     }
     let console = if install.prefs.console.is_empty() { c.console.clone() } else { install.prefs.console.clone() };
     let app_dir = build_dir(&id).join("app");
-    replacement_shaders(&app_dir)?;
+    // The package is `app\`, or the one wrapper folder a release zip kept (`LarpNeo\`).
+    // The script reads game-dir.txt and writes logs there, beside its own bin\.
+    let pkg = install::package_dir(&install);
+    replacement_shaders(&pkg)?;
     // Changes made while the game last ran, if the launcher closed before it did.
     let _ = crate::options::apply_pending(&id);
     // An 8 GB card with the title's full textures sits on a full stream pool,
     // and the shadow copies then crash. Keys the menu already set are kept.
-    if app_dir.join("bin").join("larp.exe").is_file() {
-        let (mb, nvidia) = card_vram(&app_dir);
+    if pkg.join("bin").join("larp.exe").is_file() && !install.repo.eq_ignore_ascii_case("larpcity/larpcity-neo") {
+        let (mb, nvidia) = card_vram(&pkg);
         if mb > 0 && mb < 11_776 {
             let _ = crate::options::ease_small_card(&id, nvidia);
         }
     }
-    write_game_dir(&app_dir, &c.game_dir);
-    let logs = app_dir.join("logs");
+    write_game_dir(&pkg, &c.game_dir);
+    let logs = pkg.join("logs");
     for sub in ["cache", "data", "logs"] {
-        let _ = std::fs::create_dir_all(app_dir.join(sub));
+        let _ = std::fs::create_dir_all(pkg.join(sub));
     }
     // The save folder: the build's own, or linked to the player's shared one.
     crate::saves::link_build(&id)?;
+    let setup = sessions::capture(&id, no_mods);
     if no_mods {
         crate::mods::pause_all(&id)?;
     }
     let started = install::now();
+    if install.launch != "script" {
+        crate::cli_help::align(&mut install);
+    }
+    let launch_args = install.args.clone();
+    // Neo's playable package is the release zip. Its own series-x.cmd runs bin\launch.ps1,
+    // which starts `larp.exe run <game> --execute`. A source build has no such package.
+    if install.repo.eq_ignore_ascii_case("larpcity/larpcity-neo") && install.launch_script().is_none() {
+        return Err("LarpCity Neo starts from its release zip, through bin\\launch.ps1 (what series-x.cmd runs). Building the source does not make that package.".into());
+    }
 
     let (mut cmd, log, game_log) = match (install.launch.as_str(), install.launch_script()) {
         ("script", Some(script)) => {
@@ -325,7 +379,7 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
             if console == "series-s" {
                 cmd.arg("-SeriesS");
             }
-            if install.prefs.intro {
+            if install.prefs.intro && install.has_intro {
                 cmd.arg("-Intro");
             }
             (cmd, logs.join("launcher.log"), logs.join("play.log"))
@@ -338,10 +392,11 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
             if !exe.exists() {
                 return Err(format!("{} is missing; install the build again", install.exe));
             }
-            let args: Vec<String> = split_args(if install.args.trim().is_empty() { DEFAULT_ARGS } else { &install.args })
+            let filled = split_args(if launch_args.trim().is_empty() { DEFAULT_ARGS } else { &launch_args })
                 .into_iter()
                 .map(|a| a.replace("{game_exe}", &game_exe.display().to_string()).replace("{game_dir}", &c.game_dir).replace("{console}", &console))
                 .collect();
+            let args = crate::cli_help::with_console(&install, filled, &console);
             let mut cmd = Command::new(&exe);
             cmd.args(&args);
             if is_larp(&exe) {
@@ -357,7 +412,8 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
     };
     let out = std::fs::File::create(&log).map_err(|e| e.to_string())?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
-    cmd.current_dir(&app_dir).stdin(Stdio::null()).stdout(Stdio::from(out)).stderr(Stdio::from(err)).creation_flags(CREATE_NO_WINDOW);
+    let work = if install.launch == "script" { pkg.clone() } else { app_dir.clone() };
+    cmd.current_dir(&work).stdin(Stdio::null()).stdout(Stdio::from(out)).stderr(Stdio::from(err)).creation_flags(CREATE_NO_WINDOW);
     let child = cmd.spawn().map_err(|e| format!("could not start {}: {e}", install.name))?;
 
     // ViceX finds the game once it runs, so it can start right away.
@@ -379,8 +435,9 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
         launch: install.launch.clone(),
         extra,
         watch: Some(crate::fps::Watch::start(app_dir.clone())),
-        app_dir: app_dir.clone(),
+        app_dir: work,
         exe: install.exe.clone(),
+        setup,
     });
     watch(app.clone());
     let _ = app.emit("run", Some(id));
@@ -389,6 +446,7 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
             let _ = window.minimize();
         }
     }
+    crate::overlay::sync(&app);
     Ok(status_of(&state))
 }
 
@@ -493,6 +551,8 @@ fn finish(app: &AppHandle, mut run: Run, code: Option<i32>, stopped: bool) {
         fps,
         errors,
         fps_from: 0,
+        setup: run.setup,
+        note: String::new(),
     });
     let _ = app.emit("run", None::<String>);
     if config().minimize {
@@ -500,6 +560,7 @@ fn finish(app: &AppHandle, mut run: Run, code: Option<i32>, stopped: bool) {
             let _ = window.unminimize();
         }
     }
+    crate::overlay::sync(app);
 }
 
 /// Off the window's thread: it waits for the game to end and reads its logs.
@@ -511,6 +572,30 @@ pub async fn stop(app: AppHandle) -> Result<Status, String> {
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+/// Frame rate of the game that is running now: the current reading, the average so far, and
+/// the 1% low so far. The same reading a finished session keeps. None when nothing is running.
+#[derive(Serialize)]
+pub struct LivePlay {
+    pub fps: Option<f64>,
+    pub avg: Option<f64>,
+    pub low1: Option<f64>,
+}
+
+#[tauri::command]
+pub fn live_play(state: tauri::State<AppState>) -> Option<LivePlay> {
+    let (app_dir, game_log, log, exe, id, started, window) = {
+        let guard = state.run.lock().unwrap_or_else(|e| e.into_inner());
+        let run = guard.as_ref()?;
+        let window = run.watch.as_ref().map(|w| w.peek()).unwrap_or_default();
+        (run.app_dir.clone(), run.game_log.clone(), run.log.clone(), run.exe.clone(), run.id.clone(), run.started, window)
+    };
+    let ended = install::now();
+    let logs = crate::fps::session_logs(&app_dir, &[&game_log, &log], &exe, &id, started, ended);
+    let stats = crate::fps::session_stats(&logs, started, ended, &window);
+    let fps = crate::fps::live().or_else(|| stats.timeline.last().map(|p| p[1]));
+    Some(LivePlay { fps, avg: stats.avg, low1: stats.low1 })
 }
 
 fn stop_now(app: &AppHandle, state: &AppState) -> Status {

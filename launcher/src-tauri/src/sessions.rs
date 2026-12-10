@@ -39,6 +39,28 @@ pub struct FpsStats {
     pub timeline: Vec<[f64; 2]>,
 }
 
+/// What was set when the game started. Kept so two frame rates can be compared. A session
+/// recorded before this was stored has every field empty.
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+pub struct Setup {
+    #[serde(default)]
+    pub resolution: String,
+    /// Upscaler and its mode, as the file had them (`dlss quality`, `off`).
+    #[serde(default)]
+    pub upscaler: String,
+    #[serde(default)]
+    pub frame_generation: String,
+    /// Preset id when the picture keys matched one (`low`, `lab`); empty for a mix.
+    #[serde(default)]
+    pub preset: String,
+    /// The mod profile name, `no mods`, or `mods on` when files were on without a profile.
+    #[serde(default)]
+    pub mods: String,
+    /// Pipelines were empty (larp, just cleared or never built).
+    #[serde(default)]
+    pub shaders_cold: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 pub struct Session {
     pub build: String,
@@ -60,6 +82,26 @@ pub struct Session {
     /// loading screens out. Older sessions took "desired_fps=60" from the settings line.
     #[serde(default)]
     pub fps_from: u8,
+    /// Picture, mods and shaders at the start of the run.
+    #[serde(default)]
+    pub setup: Setup,
+    /// One line the player wrote on the session.
+    #[serde(default)]
+    pub note: String,
+}
+
+/// Reads the picture, the mod profile and whether shaders were ready. Called at start, after
+/// pending settings are written and before mods are moved aside.
+pub fn capture(id: &str, no_mods: bool) -> Setup {
+    let pic = crate::options::picture_now(id);
+    Setup {
+        resolution: pic.resolution,
+        upscaler: pic.upscaler,
+        frame_generation: pic.frame_generation,
+        preset: pic.preset,
+        mods: crate::mods::setup_mods(id, no_mods),
+        shaders_cold: crate::shaders::shaders_cold(id),
+    }
 }
 
 const FPS_FROM: u8 = 3;
@@ -193,6 +235,26 @@ pub fn errors_in(logs: &[std::path::PathBuf]) -> Vec<String> {
 #[tauri::command]
 pub fn sessions() -> Vec<Session> {
     all()
+}
+
+/// One line on a session ("shadows off to test"). Empty clears it. The build and start time name it.
+#[tauri::command]
+pub fn set_session_note(build: String, started: u64, note: String) -> Result<bool, String> {
+    let note = note.trim();
+    if note.chars().count() > 80 {
+        return Err("A note is one line, up to 80 characters.".into());
+    }
+    if note.chars().any(|c| c.is_control()) {
+        return Err("A note is one line of text.".into());
+    }
+    let mut list = all();
+    let Some(s) = list.iter_mut().find(|s| s.build == build && s.started == started) else {
+        return Err("That session is no longer in the list.".into());
+    };
+    s.note = note.to_owned();
+    let bytes = serde_json::to_vec(&list).map_err(|e| e.to_string())?;
+    std::fs::write(path(), bytes).map_err(|e| format!("Couldn't save the sessions: {e}"))?;
+    Ok(true)
 }
 
 /// Forgets one session (the build and start time name it). The build's own logs stay.

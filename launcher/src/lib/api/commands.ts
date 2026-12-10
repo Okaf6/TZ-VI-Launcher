@@ -14,6 +14,7 @@ import type {
   Accent,
   BuildMods,
   BuildOption,
+  CliView,
   TitlePreset,
   TitleView,
   PwMods,
@@ -31,6 +32,9 @@ import type {
   PortWatch,
   Readme,
   Session,
+  LivePlay,
+  OverlayCfg,
+  OverlayView,
   Status,
   SettingsPack,
   SystemInfo,
@@ -56,6 +60,8 @@ export interface Choices {
   selected?: string;
   minimize?: boolean;
   accent?: Accent;
+  theme?: string;
+  overlay?: OverlayCfg;
 }
 
 export interface ReleaseFile {
@@ -122,6 +128,8 @@ export const api = {
   jobsRunning: () => invoke<string[]>("jobs_running"),
   cancelJob: (id: string) => invoke<void>("cancel_job", { id }),
   setLaunch: (choice: LaunchChoice) => invoke<Install>("set_launch", { choice }),
+  cliOptions: (id: string) => invoke<CliView>("cli_options", { id }),
+  setCliOption: (id: string, flag: string, value: string) => invoke<Install>("set_cli_option", { id, flag, value }),
   rescan: (id: string) => invoke<Install>("rescan", { id }),
   uninstall: (id: string) => invoke<void>("uninstall", { id }),
   buildUpdates: (force = false) => invoke<BuildUpdate[]>("build_updates", { force }),
@@ -176,6 +184,10 @@ export const api = {
   sessions: () => invoke<Session[]>("sessions"),
   clearSessions: () => invoke<void>("clear_sessions"),
   deleteSession: (build: string, started: number) => invoke<void>("delete_session", { build, started }),
+  setSessionNote: (build: string, started: number, note: string) => invoke<boolean>("set_session_note", { build, started, note }),
+  livePlay: () => invoke<LivePlay | null>("live_play"),
+  overlaySample: () => invoke<OverlayView | null>("overlay_sample"),
+  saveUseSlot: (build: string | null, slot: string) => invoke<SavesView>("save_use_slot", { build, slot }),
   /** With `quick`, the last measured report (null if none yet) without measuring. */
   diskUsage: (quick = false) => invoke<DiskReport | null>("disk_usage", { quick }),
   diskClean: (build: string | null, part: string) => invoke<DiskReport>("disk_clean", { build, part }),

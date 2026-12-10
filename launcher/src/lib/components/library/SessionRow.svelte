@@ -1,6 +1,8 @@
 <script lang="ts">
   import { ChevronRight, Trash2 } from "@lucide/svelte";
+  import { app } from "$lib/stores/app.svelte";
   import { dateTimeOfEpoch, duration, num } from "$lib/services/format";
+  import { changeDelta, setupLine } from "$lib/services/sessions";
   import type { Session } from "$lib/types";
 
   interface Props {
@@ -51,6 +53,8 @@
   const meta = $derived(
     [showName ? (timeOnly ? clock : dateTimeOfEpoch(s.started)) : "", duration(s.ended - s.started), s.version, s.console || "no console"].filter(Boolean).join(" · "),
   );
+  const setup = $derived(setupLine(s));
+  const changed = $derived(changeDelta(app.sessionsOf(s.build), s));
 
   // The sparkline: fps over the session, against 30.
   const W = 240;
@@ -80,6 +84,17 @@
   <div class="pointer-events-none relative w-60 min-w-0 shrink">
     <p class="truncate font-display text-[16px] leading-tight font-bold tracking-wide uppercase">{title}</p>
     <p class="mt-0.5 truncate text-[11px] text-faint">{meta}</p>
+    {#if setup || s.note || changed}
+      <p class="mt-0.5 truncate text-[11px] text-muted">
+        {#if setup}{setup}{/if}
+        {#if s.note}<span class={setup ? "text-faint" : ""}>{setup ? " · " : ""}{s.note}</span>{/if}
+        {#if changed}
+          <span class={changed.avg >= 0 ? "text-ok" : "text-bad"}>
+            {setup || s.note ? " · " : ""}{changed.what} {changed.avg >= 0 ? "+" : ""}{num(changed.avg)}
+          </span>
+        {/if}
+      </p>
+    {/if}
   </div>
 
   <div class="pointer-events-none relative min-w-0 flex-1">

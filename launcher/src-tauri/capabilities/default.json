@@ -3,7 +3,8 @@
   "identifier": "default",
   "description": "The launcher window: its own commands, its events, and moving and sizing itself. Nothing else.",
   "windows": [
-    "main"
+    "main",
+    "overlay"
   ],
   "permissions": [
     "core:event:allow-listen",
@@ -37,6 +38,8 @@
     "allow-import-settings-pack",
     "allow-play",
     "allow-stop",
+    "allow-live-play",
+    "allow-overlay-sample",
     "allow-run-script",
     "allow-nv-profile",
     "allow-log-tail",

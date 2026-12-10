@@ -16,10 +16,15 @@ const maps = [
   [here, "launcher"],
   [homedir(), "home"],
 ];
-const flags = maps.map(([from, to]) => `--remap-path-prefix=${from}=${to}`).join(" ");
+// RUSTFLAGS is split on spaces, so a folder name with a space breaks the remap flag.
+// Cargo reads CARGO_ENCODED_RUSTFLAGS split on the unit separator instead.
+const flags = maps.map(([from, to]) => `--remap-path-prefix=${from}=${to}`);
+const already = (process.env.CARGO_ENCODED_RUSTFLAGS ?? "").split("\x1f").filter(Boolean);
+const plain = (process.env.RUSTFLAGS ?? "").split(/\s+/).filter(Boolean);
 const env = {
   ...process.env,
-  RUSTFLAGS: [process.env.RUSTFLAGS, flags].filter(Boolean).join(" "),
+  RUSTFLAGS: "",
+  CARGO_ENCODED_RUSTFLAGS: [...already, ...plain, ...flags].join("\x1f"),
   // The tauri CLI stops on `--ci` when CI is "1".
   CI: "true",
 };

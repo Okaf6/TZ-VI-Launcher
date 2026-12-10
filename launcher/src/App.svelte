@@ -7,7 +7,6 @@
   import Sidebar from "$lib/components/layout/Sidebar.svelte";
   import Toaster from "$lib/components/ui/Toaster.svelte";
   import Button from "$lib/components/ui/Button.svelte";
-  import LibraryPage from "./pages/LibraryPage.svelte";
   import BuildPage from "./pages/BuildPage.svelte";
   import BuildsPage from "./pages/BuildsPage.svelte";
   import ModsPage from "./pages/ModsPage.svelte";
@@ -17,6 +16,7 @@
   import SystemPage from "./pages/SystemPage.svelte";
   import PortWatchPage from "./pages/PortWatchPage.svelte";
   import SettingsPage from "./pages/SettingsPage.svelte";
+  import ThemesPage from "./pages/ThemesPage.svelte";
   import AboutPage from "./pages/AboutPage.svelte";
   import CrashPage from "./pages/CrashPage.svelte";
   import WhatsNew from "$lib/components/WhatsNew.svelte";
@@ -66,13 +66,12 @@
         </div>
       </div>
     {:else}
-      <div class="flex min-h-0 flex-1">
+      <div class="app-body flex min-h-0 flex-1">
         <Sidebar />
         <main class="stage min-w-0 flex-1">
           {#key app.route === "build" ? `build-${app.selected?.id}` : app.route}
             <div class="h-full animate-page-in">
-            {#if app.route === "library"}<LibraryPage />
-            {:else if app.route === "build"}<BuildPage />
+            {#if app.route === "library" || app.route === "build"}<BuildPage />
             {:else if app.route === "builds"}<BuildsPage />
             {:else if app.route === "mods"}<ModsPage />
             {:else if app.route === "saves"}<SavesPage />
@@ -83,6 +82,7 @@
             {:else if app.route === "about"}<AboutPage />
             {:else if app.route === "crash"}<CrashPage />
             {:else if app.route === "disk"}<DiskPage />
+            {:else if app.route === "themes"}<ThemesPage />
             {:else}<SettingsPage />{/if}
             </div>
           {/key}

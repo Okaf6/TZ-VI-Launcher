@@ -3,7 +3,7 @@
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
   import { toasts } from "$lib/stores/toast.svelte";
-  import type { BuildOption, BuildPrefs, Install, LaunchMode } from "$lib/types";
+  import type { BuildOption, BuildPrefs, CliView, Install, LaunchMode } from "$lib/types";
   import { settingLabel as label } from "$lib/services/settingNames";
   import PictureSettings from "$lib/components/library/PictureSettings.svelte";
   import Select from "$lib/components/ui/Select.svelte";
@@ -17,6 +17,7 @@
   let { inst }: Props = $props();
 
   let options = $state<BuildOption[]>([]);
+  let cli = $state<CliView | null>(null);
   let loading = $state(true);
   let args = $state("");
   let showAdvanced = $state(false);
@@ -32,6 +33,11 @@
       .catch(() => [] as BuildOption[])
       .then((o) => (options = o))
       .finally(() => (loading = false));
+    if (inst.launch !== "script") {
+      void api.cliOptions(id).then((v) => (cli = v)).catch(() => (cli = null));
+    } else {
+      cli = null;
+    }
   });
 
   // The build's authors put the options most people want first; the rest are fixes for one card
@@ -65,6 +71,14 @@
     }
   }
   const optionsChanged = $derived(options.some((o) => o.value !== o.default && o.default));
+
+  async function setCli(flag: string, value: string) {
+    const i = await app.run(() => api.setCliOption(inst.id, flag, value));
+    if (!i) return;
+    app.replaceInstall(i);
+    cli = await api.cliOptions(inst.id).catch(() => cli);
+    args = i.args;
+  }
 
   async function saveLaunch(change: { launch?: LaunchMode; exe?: string; args?: string; prefs?: Partial<BuildPrefs> }) {
     const i = await app.run(() =>
@@ -177,13 +191,15 @@
           />
         </div>
       {/if}
-      <div class={row}>
-        <div>
-          <p class="font-medium">Play the intro movie</p>
-          <p class="mt-0.5 text-xs text-muted">Off skips it and gets you in faster.</p>
+      {#if inst.has_intro}
+        <div class={row}>
+          <div>
+            <p class="font-medium">Play the intro movie</p>
+            <p class="mt-0.5 text-xs text-muted">This build's starter can skip it. Off gets you in faster.</p>
+          </div>
+          <Switch label="Play the intro movie" checked={inst.prefs.intro} onChange={(v) => void saveLaunch({ prefs: { intro: v } })} />
         </div>
-        <Switch label="Play the intro movie" checked={inst.prefs.intro} onChange={(v) => void saveLaunch({ prefs: { intro: v } })} />
-      </div>
+      {/if}
       <div class={row}>
         <div>
           <p class="font-medium">Start ViceX with the game</p>
@@ -195,6 +211,39 @@
       </div>
     </div>
   </section>
+
+  {#if inst.launch !== "script" && cli && cli.flags.length}
+    <section>
+      <h3 class="eyebrow">What this build accepts</h3>
+      <p class="mt-1 mb-3 text-xs text-muted">
+        Taken from <code class="font-mono">{inst.exe} {cli.command} --help</code>. A value left on default is left out of the command, so the build uses its own.
+        {#if cli.command === "play"}Series S or Series X still comes from the console picture.{/if}
+      </p>
+      <div class="panel flex flex-col divide-y divide-line p-0!">
+        {#each cli.flags as f (f.flag)}
+          <div class={row}>
+            <div class="min-w-0">
+              <p class="font-medium">{f.flag}</p>
+              {#if f.about}<p class="mt-0.5 text-xs text-muted">{f.about}</p>{/if}
+            </div>
+            {#if f.kind === "switch"}
+              <Switch label={f.flag} checked={f.value === "on"} onChange={(v) => void setCli(f.flag, v ? "on" : "off")} />
+            {:else if f.kind === "choice" && f.choices.length}
+              <Select class="w-48" label={f.flag} value={f.value || f.default} options={f.choices.map((c) => ({ value: c, label: c === f.default ? `${c} (default)` : c }))} onChange={(v) => void setCli(f.flag, v)} />
+            {:else}
+              <input
+                value={f.value}
+                aria-label={f.flag}
+                placeholder={f.default}
+                onchange={(e) => void setCli(f.flag, e.currentTarget.value.trim())}
+                class="h-8 w-48 rounded-md border border-line bg-surface-2 px-2.5 text-[13px] outline-none focus:border-accent"
+              />
+            {/if}
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
 
   {#if inst.launch === "script" && inst.has_script}
     <section>

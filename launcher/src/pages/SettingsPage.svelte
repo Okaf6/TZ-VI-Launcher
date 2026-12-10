@@ -5,7 +5,7 @@
   import { system } from "$lib/stores/system.svelte";
   import { toasts } from "$lib/stores/toast.svelte";
   import { dateOf, dateTimeOfEpoch } from "$lib/services/format";
-  import type { Accent, ConsoleKind, Controls, SettingsPack } from "$lib/types";
+  import type { ConsoleKind, Controls, OverlayCfg, SettingsPack } from "$lib/types";
   import Button from "$lib/components/ui/Button.svelte";
   import SavedCard from "$lib/components/saves/SavedCard.svelte";
   import Segmented from "$lib/components/ui/Segmented.svelte";
@@ -68,6 +68,44 @@
     if (s) app.apply(s);
   }
 
+  const overlay = $derived<OverlayCfg>(c?.overlay ?? {
+    on: false, corner: "tl", fps: true, avg: false, low1: false, frame: false, draws: false, ram: true, vram: true, game_ram: false, cpu: false, gpu: false, style: "compact", color: "white",
+  });
+
+  function patchOverlay(part: Partial<OverlayCfg>) {
+    void save({ overlay: { ...overlay, ...part } });
+  }
+
+  const corners = [
+    { id: "tl" as const, label: "Top left" },
+    { id: "tr" as const, label: "Top right" },
+    { id: "bl" as const, label: "Bottom left" },
+    { id: "br" as const, label: "Bottom right" },
+  ];
+  const meters = [
+    { key: "fps" as const, label: "FPS" },
+    { key: "avg" as const, label: "Session average" },
+    { key: "low1" as const, label: "1% low" },
+    { key: "frame" as const, label: "Frame time" },
+    { key: "draws" as const, label: "Draws" },
+    { key: "ram" as const, label: "RAM" },
+    { key: "vram" as const, label: "VRAM" },
+    { key: "game_ram" as const, label: "This build's RAM" },
+    { key: "cpu" as const, label: "CPU" },
+    { key: "gpu" as const, label: "GPU" },
+  ];
+  const styles = [
+    { id: "compact" as const, label: "Numbers" },
+    { id: "bars" as const, label: "Bars" },
+    { id: "graph" as const, label: "Graph" },
+  ];
+  const colors = [
+    { id: "white" as const, label: "White" },
+    { id: "green" as const, label: "Green" },
+    { id: "amber" as const, label: "Amber" },
+    { id: "cyan" as const, label: "Cyan" },
+  ];
+
   async function pickGame() {
     const s = await app.run(() => api.chooseGame());
     if (s) {
@@ -82,13 +120,6 @@
     checking = false;
   }
 
-  const accents: { value: Accent; color: string }[] = [
-    { value: "violet", color: "#8b7cf6" },
-    { value: "pink", color: "#ec5fa4" },
-    { value: "cyan", color: "#22b8cf" },
-    { value: "lime", color: "#7cc84a" },
-    { value: "amber", color: "#e8a33d" },
-  ];
   const row = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-6 px-4 py-3.5 transition-colors duration-200 hover:bg-white/[0.03]";
 </script>
 
@@ -218,21 +249,34 @@
         </div>
         <Switch label="Minimize while playing" checked={c.minimize} onChange={(v) => void save({ minimize: v })} />
       </div>
-      <div class={row}>
-        <p class="font-medium">Accent</p>
-        <div class="flex gap-2" role="radiogroup" aria-label="Accent">
-          {#each accents as a (a.value)}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={c.accent === a.value}
-              aria-label={a.value}
-              onclick={() => void save({ accent: a.value })}
-              class="size-6 rounded-full border-2 transition-transform hover:scale-110 {c.accent === a.value ? 'border-fg' : 'border-transparent'}"
-              style:background={a.color}
-            ></button>
-          {/each}
+      <div class="px-4 py-3.5" data-jump="settings-overlay">
+        <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-6">
+          <div>
+            <p class="font-medium">In-game overlay</p>
+            <p class="text-xs text-muted">A panel on the game while that window is in front. Leave the game and it hides, so it does not sit on whatever you tabbed to. It does not take mouse clicks. The frame rate is the one the build writes on its window title. RAM is what Windows reports in use. VRAM is the card's dedicated memory in use. GPU is the busiest card's 3D engines, the figure Task Manager shows as 3D. A dash means that number has not been reported yet.</p>
+          </div>
+          <Switch label="In-game overlay" checked={overlay.on} onChange={(v) => patchOverlay({ on: v })} />
         </div>
+        {#if overlay.on}
+          <div class="mt-3 flex flex-wrap gap-1.5">
+            {#each styles as style (style.id)}
+              <button type="button" class="rounded-full px-2.5 py-1 text-xs {overlay.style === style.id ? 'bg-accent text-accent-ink' : 'bg-white/5 text-muted'}" aria-pressed={overlay.style === style.id} onclick={() => patchOverlay({ style: style.id })}>{style.label}</button>
+            {/each}
+            {#each colors as color (color.id)}
+              <button type="button" class="rounded-full px-2.5 py-1 text-xs {overlay.color === color.id ? 'bg-accent text-accent-ink' : 'bg-white/5 text-muted'}" aria-pressed={overlay.color === color.id} onclick={() => patchOverlay({ color: color.id })}>{color.label}</button>
+            {/each}
+          </div>
+          <div class="mt-2 flex flex-wrap gap-1.5">
+            {#each corners as corner (corner.id)}
+              <button type="button" class="rounded-full px-2.5 py-1 text-xs {overlay.corner === corner.id ? 'bg-accent text-accent-ink' : 'bg-white/5 text-muted'}" aria-pressed={overlay.corner === corner.id} onclick={() => patchOverlay({ corner: corner.id })}>{corner.label}</button>
+            {/each}
+          </div>
+          <div class="mt-2 flex flex-wrap gap-1.5">
+            {#each meters as meter (meter.key)}
+              <button type="button" class="rounded-full px-2.5 py-1 text-xs {overlay[meter.key] ? 'bg-white/12 text-text' : 'bg-white/5 text-faint'}" aria-pressed={overlay[meter.key]} onclick={() => patchOverlay({ [meter.key]: !overlay[meter.key] })}>{meter.label}</button>
+            {/each}
+          </div>
+        {/if}
       </div>
       <div class={row}>
         <div class="min-w-0">

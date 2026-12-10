@@ -22,8 +22,9 @@
     return portwatch.list.filter((e) => {
       if (q && !e.name.toLowerCase().includes(q) && !(e.repo ?? "").toLowerCase().includes(q)) return false;
       const m = modeOf(e.pw, portwatch.rt);
-      if (vendor && !reported(m?.byVendor, vendor)) return false;
-      if (os && !reported(m?.byOs, os)) return false;
+      // A build PortWatch has not scored yet (LarpCity Neo) stays in the list.
+      if (vendor && e.pw && !reported(m?.byVendor, vendor)) return false;
+      if (os && e.pw && !reported(m?.byOs, os)) return false;
       return true;
     });
   });

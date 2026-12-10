@@ -10,6 +10,7 @@ const AREAS: Record<string, Area[]> = {
   choose_game: ["builds"],
   set_choices: ["builds"],
   set_launch: ["builds"],
+  set_cli_option: ["builds"],
   rescan: ["builds", "mods"],
   uninstall: ["builds", "saves", "mods", "sessions", "shaders"],
   load_settings_pack: ["builds"],
@@ -17,6 +18,7 @@ const AREAS: Record<string, Area[]> = {
   delete_settings_pack: ["packs"],
   import_settings_pack: ["packs"],
   save_apply: ["saves"],
+  save_use_slot: ["saves"],
   save_keep: ["saves"],
   save_forget: ["saves"],
   choose_save_dir: ["saves"],
@@ -38,6 +40,7 @@ const AREAS: Record<string, Area[]> = {
   shader_clear: ["shaders"],
   clear_sessions: ["sessions"],
   delete_session: ["sessions"],
+  set_session_note: ["sessions"],
   disk_clean: ["shaders", "saves", "builds"],
 };
 

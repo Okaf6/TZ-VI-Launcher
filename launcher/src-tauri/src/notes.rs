@@ -40,7 +40,10 @@ fn note(kind: &'static str, build: &str, title: &str, repo: &str, r: &net::Relea
         name: r.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| r.tag.clone()),
         published: r.published.clone().unwrap_or_default(),
         body: r.body.clone().unwrap_or_default(),
-        url: r.url.clone().filter(|u| u.starts_with("https://github.com/")).unwrap_or_default(),
+        url: r.url.clone().filter(|u| {
+            let u = u.to_ascii_lowercase();
+            u.starts_with("https://github.com/") || u.starts_with("https://git.larpcity.xyz/")
+        }).unwrap_or_default(),
         installed,
     }
 }
@@ -61,7 +64,7 @@ fn current(force: bool) -> Vec<Note> {
         if i.kind != "release" || !net::valid_repo(&i.repo) || net::flagged(&i.repo) {
             continue;
         }
-        let releases = net::releases_in(&net::github(&i.repo, force));
+        let releases = net::releases_in(&net::project(&i.repo, force));
         if let Some(r) = releases.iter().find(|r| r.tag == i.version) {
             out.push(note("build", &i.id, &i.name, &i.repo, r, true));
         }
@@ -120,7 +123,7 @@ pub async fn release_notes(id: Option<String>, force: Option<bool>) -> Result<Ve
         if !net::valid_repo(&i.repo) {
             return Ok(Vec::new());
         }
-        let releases = net::releases_in(&net::github(&i.repo, force));
+        let releases = net::releases_in(&net::project(&i.repo, force));
         Ok(releases.iter().map(|r| note("build", &i.id, &i.name, &i.repo, r, i.kind == "release" && r.tag == i.version)).collect())
     })
     .await

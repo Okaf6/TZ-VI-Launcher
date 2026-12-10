@@ -15,8 +15,8 @@
   interface Props {
     /** Bumped by the page's refresh button. */
     force?: number;
-    /** The launcher's install controls for a mod. */
-    controls: Snippet<[PwMod]>;
+    /** Extra lines under a card. The page uses this to say when the mod is already in the selected build. */
+    controls?: Snippet<[PwMod]>;
   }
   let { force = 0, controls }: Props = $props();
 
@@ -113,7 +113,7 @@
             <Button size="sm" variant="ghost" onclick={() => void app.run(() => api.openUrl(`https://github.com/${m.repo}`))}><GithubMark />GitHub</Button>
             {#if m.release}<Button size="sm" variant="ghost" onclick={() => void app.run(() => api.openUrl(`https://github.com/${m.repo}/releases`))}><Tag class="size-3.5" />Releases</Button>{/if}
           </div>
-          {@render controls(m)}
+          {#if controls}{@render controls(m)}{/if}
         </article>
       {/each}
     </div>

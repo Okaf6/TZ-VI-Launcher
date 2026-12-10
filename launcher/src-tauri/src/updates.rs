@@ -1,11 +1,12 @@
-//! Is there something newer than what is installed? For a release install: a newer release
-//! of the same kind (a pre-release only counts if a pre-release is installed). For a source
-//! build: a newer commit on its branch. Also each mod in the build. Answers come from the
-//! hour-long caches, so this asks GitHub little.
+//! Is there something newer than what is installed? For a release install: the newest
+//! Windows release for this PC's card, a test included, when it was published after the
+//! installed one. An Arc or AMD package is not an update on an NVIDIA PC; those files stay
+//! on the install list. For a source build: a newer commit on its branch. Also each mod in
+//! the build. Answers come from the hour-long caches, so this asks the hosts little.
 
 use serde::Serialize;
 
-use crate::{install, mods, net};
+use crate::{install, mods, net, system};
 
 #[derive(Serialize, Default)]
 pub struct BuildUpdate {
@@ -18,41 +19,69 @@ pub struct BuildUpdate {
     mods: Vec<(String, String)>,
 }
 
-fn windows_file(r: &net::Release) -> bool {
-    r.assets.iter().any(|a| {
-        let n = a.name.to_ascii_lowercase();
-        (n.ends_with(".zip") || n.ends_with(".7z") || n.ends_with(".exe")) && !n.contains("linux") && !n.contains("proton")
-    })
+fn windows_name(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    (n.ends_with(".zip") || n.ends_with(".7z") || n.ends_with(".exe")) && !n.contains("linux") && !n.contains("proton")
 }
 
-/// The line a release belongs to, from its tag. LarpCity's 1.3.1 pre-releases give each card
-/// its own release (`v1.3.1-rc.3`, `v1.3.1-amd-rc.3`, `v1.3.1-arc-rc.3`, `v1.3.1-linux-rc.3`)
-/// and test builds of their own (`v1.3.1-rc.3-test1`, NVIDIA files only), so "the newest
-/// release" can be another card's. A tag without a card is the NVIDIA (or only) line.
-fn line_of(tag: &str) -> (&'static str, bool) {
-    let t = tag.to_ascii_lowercase();
-    let parts: Vec<&str> = t.split(|c: char| !c.is_ascii_alphanumeric()).collect();
-    let has = |w: &str| parts.contains(&w);
-    let card = if has("amd") {
-        "amd"
-    } else if has("arc") || has("intel") {
-        "arc"
-    } else if has("linux") || has("proton") {
-        "linux"
-    } else {
-        ""
-    };
-    (card, parts.iter().any(|p| p.starts_with("test")))
+fn has_word(name: &str, word: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    let w = word.to_ascii_lowercase();
+    let bytes = n.as_bytes();
+    let mut i = 0;
+    while let Some(at) = n[i..].find(&w) {
+        let start = i + at;
+        let end = start + w.len();
+        let before = start == 0 || !bytes[start - 1].is_ascii_lowercase();
+        let after = end == n.len() || !bytes[end].is_ascii_lowercase();
+        if before && after {
+            return true;
+        }
+        i = start + 1;
+    }
+    false
 }
 
-/// `newest` may replace `installed`: the same card, and a test build only over a test build.
-fn same_line(installed: &str, newest: &str) -> bool {
-    let (card_i, test_i) = line_of(installed);
-    let (card_n, test_n) = line_of(newest);
-    card_i == card_n && (test_i || !test_n)
+/// A vendor named on this file, when the release uses it to tell files apart. A name that is
+/// on every file (a build called larp-amd) says nothing.
+fn file_vendor(name: &str, names: &[&str]) -> Option<&'static str> {
+    for vendor in ["nvidia", "amd", "arc", "intel"] {
+        if has_word(name, vendor) && !names.iter().all(|n| has_word(n, vendor)) {
+            return Some(vendor);
+        }
+    }
+    None
 }
 
-fn check(i: &install::Install, force: bool) -> BuildUpdate {
+fn vendor_matches(tag: Option<&str>, pc: &str) -> bool {
+    match tag {
+        // The file with no vendor, beside AMD or Arc files, is the NVIDIA package.
+        None => pc == "nvidia",
+        Some("arc" | "intel") => pc == "arc" || pc == "intel",
+        Some(v) => v == pc,
+    }
+}
+
+/// This release has a Windows file for `pc`. A release that names no card is for every card.
+/// One that names a card on every file (an Arc package, an AMD package) is only for that card.
+/// An unknown card is not filtered.
+fn for_this_pc(r: &net::Release, pc: &str) -> bool {
+    let names: Vec<&str> = r.assets.iter().filter(|a| windows_name(&a.name)).map(|a| a.name.as_str()).collect();
+    if names.is_empty() {
+        return false;
+    }
+    if pc.is_empty() {
+        return true;
+    }
+    let tags: Vec<Option<&str>> = names.iter().map(|n| file_vendor(n, &names)).collect();
+    if tags.iter().any(|t| t.is_some()) {
+        return tags.iter().any(|t| vendor_matches(*t, pc));
+    }
+    let shared: Vec<&str> = ["nvidia", "amd", "arc", "intel"].into_iter().filter(|v| names.iter().all(|n| has_word(n, v))).collect();
+    shared.is_empty() || shared.iter().any(|v| vendor_matches(Some(v), pc))
+}
+
+fn check(i: &install::Install, force: bool, pc: &str) -> BuildUpdate {
     let mut up = BuildUpdate { id: i.id.clone(), current: i.version.clone(), ..BuildUpdate::default() };
     if net::valid_repo(&i.repo) {
         if i.kind == "source" {
@@ -62,10 +91,10 @@ fn check(i: &install::Install, force: bool) -> BuildUpdate {
                 up.latest = commit.chars().take(7).collect();
             }
         } else {
-            let releases = net::releases_in(&net::github(&i.repo, force));
+            let releases = net::releases_in(&net::project(&i.repo, force));
             let installed = releases.iter().find(|r| r.tag == i.version);
-            let pre_ok = installed.and_then(|r| r.prerelease).unwrap_or(false);
-            if let Some(newest) = releases.iter().filter(|r| windows_file(r) && same_line(&i.version, &r.tag)).find(|r| pre_ok || r.prerelease != Some(true)) {
+            // Newest first, tests included, only a package for this PC's card.
+            if let Some(newest) = releases.iter().find(|r| for_this_pc(r, pc)) {
                 up.latest = newest.tag.clone();
                 // Newer only if published after the installed one (or the installed one is gone).
                 up.available = newest.tag != i.version
@@ -83,22 +112,42 @@ fn check(i: &install::Install, force: bool) -> BuildUpdate {
 #[tauri::command]
 pub async fn build_updates(force: Option<bool>) -> Vec<BuildUpdate> {
     let force = force.unwrap_or(false);
-    tauri::async_runtime::spawn_blocking(move || install::all().iter().map(|i| check(i, force)).collect()).await.unwrap_or_default()
+    tauri::async_runtime::spawn_blocking(move || {
+        let pc = system::gpu_vendor();
+        install::all().iter().map(|i| check(i, force, &pc)).collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::same_line;
+    use super::*;
+
+    fn release(tag: &str, files: &[&str]) -> net::Release {
+        net::Release {
+            tag: tag.into(),
+            name: None,
+            published: None,
+            prerelease: Some(true),
+            url: None,
+            body: None,
+            assets: files.iter().map(|n| net::Asset { name: (*n).into(), size: 1, url: String::new(), digest: None }).collect(),
+        }
+    }
 
     #[test]
-    fn larpcity_lines_stay_apart() {
-        assert!(same_line("v1.3.1-rc.2", "v1.3.1-rc.3"));
-        assert!(!same_line("v1.3.1-rc.2", "v1.3.1-rc.3-test1"));
-        assert!(same_line("v1.3.1-rc.3-test1", "v1.3.1-rc.3-test2"));
-        assert!(!same_line("v1.3.1-amd-rc.2", "v1.3.1-rc.3"));
-        assert!(same_line("v1.3.1-amd-rc.2", "v1.3.1-amd-rc.3"));
-        assert!(!same_line("v1.3.1-arc-rc.2", "v1.3.1-amd-rc.3"));
-        assert!(!same_line("v1.3.1-rc.2", "v1.3.1-linux-rc.3"));
-        assert!(same_line("v1.3.0", "v1.3.1-rc.2"));
+    fn arc_is_not_an_update_on_nvidia() {
+        let arc = release("v1.3.1-arc-rc.3", &["larp-v1.3.1-arc-rc.3-windows-arc-FULL.zip"]);
+        let nvidia = release("v1.3.1-rc.3", &["larp-v1.3.1-rc.3-windows-FULL.zip", "larp-v1.3.1-rc.3-windows-UPDATE.zip"]);
+        let amd = release("v1.3.1-amd-rc.3", &["larp-v1.3.1-amd-rc.3-windows-amd-FULL.zip"]);
+        let both = release("neo-t5", &["larpcity-neo-t5-windows-nvidia-FULL.zip", "larpcity-neo-t5-windows-amd-FULL.zip"]);
+        assert!(!for_this_pc(&arc, "nvidia"));
+        assert!(for_this_pc(&nvidia, "nvidia"));
+        assert!(!for_this_pc(&amd, "nvidia"));
+        assert!(for_this_pc(&both, "nvidia"));
+        assert!(for_this_pc(&arc, "arc"));
+        assert!(for_this_pc(&amd, "amd"));
+        assert!(for_this_pc(&nvidia, "amd"));
     }
 }

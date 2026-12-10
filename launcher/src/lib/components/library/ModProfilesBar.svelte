@@ -4,6 +4,8 @@
   import { app } from "$lib/stores/app.svelte";
   import { changes } from "$lib/stores/changes.svelte";
   import { toasts } from "$lib/stores/toast.svelte";
+  import { num } from "$lib/services/format";
+  import { modCost } from "$lib/services/sessions";
   import type { BuildMods, Install, ModProfiles } from "$lib/types";
   import Button from "$lib/components/ui/Button.svelte";
   import Confirm from "$lib/components/ui/Confirm.svelte";
@@ -24,6 +26,7 @@
   let dropping = $state<string | null>(null);
   let confirmOpen = $state(false);
   const running = $derived(app.running === inst.id);
+  const cost = $derived(profiles?.active ? modCost(app.sessionsOf(inst.id), profiles.active) : null);
 
   $effect(() => {
     void stamp;
@@ -80,6 +83,7 @@
       <p class="font-display text-[17px] leading-tight font-bold tracking-wide uppercase">Mod profiles</p>
       <p class="text-xs text-muted">
         {#if profiles?.active}Now: <span class="font-semibold text-accent-strong">{profiles.active}</span>. {/if}A profile remembers which files are on. Switching turns the others off.
+        {#if cost} Last {cost.withN} with it {num(cost.withAvg)} avg, last {cost.bareN} with mods off {num(cost.bareAvg)}.{/if}
       </p>
     </div>
     <Button size="sm" variant="ghost" busy={busy === "on"} disabled={running || !!busy} onclick={() => void all(true)}><Power class="size-3.5" />All on</Button>

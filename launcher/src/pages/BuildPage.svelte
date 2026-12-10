@@ -5,6 +5,7 @@
   import type { Readme } from "$lib/types";
   import Button from "$lib/components/ui/Button.svelte";
   import BuildHero from "$lib/components/library/BuildHero.svelte";
+  import PlayTab from "$lib/components/library/PlayTab.svelte";
   import OverviewTab from "$lib/components/library/OverviewTab.svelte";
   import SettingsTab from "$lib/components/library/SettingsTab.svelte";
   import ModsTab from "$lib/components/library/ModsTab.svelte";
@@ -12,7 +13,7 @@
   import ControlsTab from "$lib/components/library/ControlsTab.svelte";
   import { isLarp } from "$lib/services/builds";
 
-  let tab = $state(app.takeBuildTab() ?? "overview");
+  let tab = $state(app.takeBuildTab() ?? "play");
   // The quick-jump search can ask for a tab while this build's page is already open.
   $effect(() => {
     if (app.buildTab) tab = app.takeBuildTab() ?? tab;
@@ -40,12 +41,19 @@
 </script>
 
 {#if !inst}
-  <div class="grid h-full place-items-center">
-    <Button variant="primary" onclick={() => app.open("library")}>Back to Play</Button>
+  <div class="grid h-full place-items-center px-8 text-center">
+    <div class="max-w-md">
+      <h2 class="section-title text-2xl">Install your first build</h2>
+      <p class="mt-2 text-muted">Builds are other people's PC versions of the game. Pick one on the Builds page. The launcher downloads it, checks it, and starts it.</p>
+      <Button variant="primary" size="lg" class="mt-6" onclick={() => app.open("builds")}>Browse builds</Button>
+    </div>
   </div>
 {:else}
   {#key inst.id}
     <div class="h-full overflow-y-auto">
+      {#if !app.status?.game_ok}
+        <button type="button" class="flex w-full items-center gap-2 bg-warn/10 px-8 py-2 text-left text-[12.5px] text-warn" onclick={() => app.open("settings")}>The game folder is not picked yet. Choose it in Settings.</button>
+      {/if}
       <BuildHero {inst} />
       <Tabs.Root bind:value={tab}>
         <Tabs.List bind:ref={list} class="sticky top-0 z-10 flex gap-7 border-b border-line bg-[var(--stage)] px-8">
@@ -55,6 +63,7 @@
             style:left="{bar.left}px"
             style:width="{bar.width}px"
           ></span>
+          <Tabs.Trigger value="play" class={trigger}>Play</Tabs.Trigger>
           <Tabs.Trigger value="overview" class={trigger}>Overview</Tabs.Trigger>
           <Tabs.Trigger value="settings" class={trigger}>Settings</Tabs.Trigger>
           <Tabs.Trigger value="mods" class={trigger}>
@@ -65,6 +74,7 @@
         </Tabs.List>
         <div class="px-8 py-6">
           <div class="min-w-0">
+            <Tabs.Content value="play" class="animate-page-in"><PlayTab {inst} onTab={(t) => (tab = t)} /></Tabs.Content>
             <Tabs.Content value="overview" class="animate-page-in"><OverviewTab {inst} /></Tabs.Content>
             <Tabs.Content value="settings" class="animate-page-in"><SettingsTab {inst} /></Tabs.Content>
             <Tabs.Content value="mods" class="animate-page-in"><ModsTab {inst} /></Tabs.Content>

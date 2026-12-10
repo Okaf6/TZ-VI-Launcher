@@ -111,6 +111,7 @@ export const STORY_TOTAL = STORY.length;
 function norm(s: string): string {
   return s
     .replace(/^\(Autosave\)\s*/i, "")
+    .replace(/\s*\(\d{1,3}(?:\.\d)?\s*%\)\s*$/i, "")
     .replace(/['’]/g, "")
     .replace(/[^a-z0-9]+/gi, " ")
     .trim()
@@ -120,30 +121,123 @@ function norm(s: string): string {
 const INDEX = new Map(STORY.map((name, i) => [norm(name), i]));
 
 export interface StoryPlace {
-  /** 1-based place in the 93. */
+  /** 1-based place in the 93 main missions. */
   index: number;
   total: number;
   chapter: number;
-  /** 0–100, this mission's place in the whole story. */
-  pct: number;
+  /**
+   * The percent the game prints on the save slot (Moses is 31, not 27/93).
+   * Null when no published save shows a percent for this name: the launcher does not invent one.
+   */
+  pct: number | null;
   name: string;
 }
 
-/** Where a mission title sits in the whole story, or null when it is not one of the 93. */
-export function place(title: string): StoryPlace | null {
-  const i = INDEX.get(norm(title));
-  if (i === undefined) return null;
-  const index = i + 1;
+/**
+ * The integer on the game's own save slot, from published save names.
+ * Partner Progress shows a tenth under that (Lab Fees' slot says 6%, the stats line says 5.9%).
+ * The slot number is the one next to the mission name.
+ */
+const SAVE_PCT: Record<string, number> = {
+  "gone fishing": 3,
+  "gear up": 4,
+  "just a scratch": 5,
+  "lab fees": 6,
+  pipework: 7,
+  "unwanted attention": 8,
+  "hey arnold": 9,
+  "island dreams": 10,
+  "feng shui": 11,
+  "coming home": 12,
+  "clean up after donnie": 13,
+  "buck me": 14,
+  "down to earth": 15,
+  "don gone": 20,
+  recalibration: 20,
+  "whats in the bag": 27,
+  "just moved in": 28,
+  "girls trip": 30,
+  moses: 31,
+  "slam dunk": 32,
+  thrillbillies: 37,
+  "afternoon delight": 38,
+  "doggie bag": 96,
+};
+
+/** A save title that is the same mission under another name. */
+const ALIAS: Record<string, string> = {
+  "donnies drop": "clean up after donnie",
+  "find donnies package": "clean up after donnie",
+};
+
+/**
+ * Saves the game writes between main missions. `after` is the main mission they follow,
+ * so the chapter bar stays put instead of going blank.
+ */
+const EXTRA: { name: string; after: string; pct: number | null }[] = [
+  { name: "Building a Life", after: "clear skies", pct: 17 },
+  { name: "Clock In", after: "clear skies", pct: 17 },
+  { name: "Play Nurse", after: "moses", pct: 31 },
+  { name: "Honest Abe", after: "operation savage glory", pct: 99 },
+];
+
+function chapterOf(index: number): number {
   let start = 0;
-  let chapter = 1;
   for (const c of CHAPTERS) {
-    if (index <= start + c.count) {
-      chapter = c.n;
-      break;
-    }
+    if (index <= start + c.count) return c.n;
     start += c.count;
   }
-  return { index, total: STORY_TOTAL, chapter, pct: Math.round((index / STORY_TOTAL) * 100), name: STORY[i] ?? title };
+  return CHAPTERS.length;
+}
+
+function atMain(i: number): StoryPlace {
+  const index = i + 1;
+  const key = norm(STORY[i] ?? "");
+  return { index, total: STORY_TOTAL, chapter: chapterOf(index), pct: SAVE_PCT[key] ?? null, name: STORY[i] ?? "" };
+}
+
+/** Where a mission title sits, or null when it is not a story save the launcher knows. */
+export function place(title: string): StoryPlace | null {
+  const key = norm(title);
+  if (!key) return null;
+  const canon = ALIAS[key] ?? key;
+  const i = INDEX.get(canon);
+  if (i !== undefined) return atMain(i);
+  const extra = EXTRA.find((e) => norm(e.name) === key);
+  if (!extra) {
+    // "Moses (part 2)" still places, on the longest story name inside the title.
+    let best: string | null = null;
+    for (const name of INDEX.keys()) {
+      if (name.length >= 4 && key.includes(name) && (best === null || name.length > best.length)) best = name;
+    }
+    if (best) {
+      const hit = INDEX.get(best);
+      if (hit !== undefined) return atMain(hit);
+    }
+    return null;
+  }
+  const after = INDEX.get(extra.after);
+  const index = after === undefined ? 1 : after + 1;
+  return { index, total: STORY_TOTAL, chapter: chapterOf(index), pct: extra.pct, name: extra.name };
+}
+
+/** The newest story slot, not the first autosave by folder name. An older manual save stays behind.
+ *  A built-in pack has no write time: its autosave is the place, as before. */
+export function currentStory(slots: { name: string; title: string; at?: number }[]): { title: string; at: StoryPlace | null } {
+  const sarc = slots.filter((s) => s.name.startsWith("SARC"));
+  const timed = sarc.some((s) => (s.at ?? 0) > 0);
+  if (!timed) {
+    const autos = sarc.find((s) => /^\(Autosave\)/i.test(s.title));
+    const at = autos ? place(autos.title) : null;
+    if (autos && at) return { title: at.name, at };
+  }
+  const ranked = [...sarc].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  for (const s of ranked) {
+    const at = place(s.title);
+    if (at) return { title: at.name, at };
+  }
+  const title = ranked[0]?.title.replace(/^\(Autosave\)\s*/i, "") ?? "";
+  return { title, at: null };
 }
 
 /** How full one chapter's segment is, 0–100, for a place in the story. */

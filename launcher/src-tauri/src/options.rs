@@ -30,12 +30,12 @@ fn paths(id: &str) -> Result<(PathBuf, PathBuf), String> {
     if !install::valid_id(id) {
         return Err("not a build".into());
     }
-    let app = build_dir(id).join("app");
-    let script = app.join("bin").join("launch.ps1");
-    if !script.exists() {
+    let Some(install) = install::load(id) else { return Err("not a build".into()) };
+    let Some(script) = install.launch_script() else {
         return Err("this build has no options.ini settings (no bin\\launch.ps1)".into());
-    }
-    Ok((app.join("options.ini"), script))
+    };
+    let Some(pkg) = script.parent().and_then(|bin| bin.parent()) else { return Err("not a build".into()) };
+    Ok((pkg.join("options.ini"), script))
 }
 
 /// The text between the first pair of single quotes after `from`.
@@ -226,7 +226,7 @@ fn title_settings_path(id: &str) -> Result<PathBuf, String> {
     if !install::valid_id(id) {
         return Err("not a build".into());
     }
-    let data = build_dir(id).join("app").join("data");
+    let data = install::data_dir(id);
     let mut found = Vec::new();
     if let Ok(dir) = std::fs::read_dir(&data) {
         for entry in dir.flatten() {
@@ -457,11 +457,12 @@ fn fixed_envs(id: &str) -> BTreeMap<String, String> {
                 out.insert(env.to_owned(), by);
             }
         }
-        _ => {
+        _ if inst.exe.to_ascii_lowercase().contains("larp") => {
             for env in ["LARP_DISPLAY_MODE", "LARP_PRELOAD_THREADS", "LARP_CONTROLS", "LARP_PROMPTS", "LARP_KEYBOARD_DRIVING", "LARP_DS_TRIGGERS"] {
                 out.insert(env.to_owned(), "launcher".to_owned());
             }
         }
+        _ => {}
     }
     out
 }
@@ -503,6 +504,43 @@ fn view(id: &str) -> Result<TitleView, String> {
 #[tauri::command]
 pub fn title_settings(id: String) -> Result<TitleView, String> {
     view(&id)
+}
+
+/// The picture keys as the file has them at start: resolution, upscaler (with its mode),
+/// frame generation, and the preset id when the quality keys match one.
+#[derive(Clone, Default)]
+pub struct PictureNow {
+    pub resolution: String,
+    pub upscaler: String,
+    pub frame_generation: String,
+    pub preset: String,
+}
+
+pub fn picture_now(id: &str) -> PictureNow {
+    let Ok(path) = title_settings_path(id) else { return PictureNow::default() };
+    let Ok(text) = std::fs::read_to_string(&path) else { return PictureNow::default() };
+    let settings = parse_title_settings(&text);
+    let get = |key: &str| settings.iter().find(|s| s.key == key).map(|s| s.value.clone()).unwrap_or_default();
+    let up = get("upscaler");
+    let mode = get("upscaler_mode");
+    let upscaler = match (up.as_str(), mode.as_str()) {
+        ("", _) => String::new(),
+        (u, "" | "default") => u.to_owned(),
+        (u, m) => format!("{u} {m}"),
+    };
+    let frame = get("frame_generation");
+    let frame_generation = if frame.is_empty() { get("frame_generator") } else { frame };
+    let current: BTreeMap<String, String> = settings.iter().map(|s| (s.key.clone(), s.value.clone())).collect();
+    let preset = PRESETS
+        .iter()
+        .find(|p| {
+            let want = preset_values(&settings, p, false);
+            !want.is_empty() && want.iter().all(|(k, v)| current.get(k) == Some(v))
+        })
+        .copied()
+        .unwrap_or("")
+        .to_owned();
+    PictureNow { resolution: get("resolution"), upscaler, frame_generation, preset }
 }
 
 /// Writes the picture keys this build actually has. A key or a value it does not list is left out.

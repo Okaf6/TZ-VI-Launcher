@@ -7,16 +7,16 @@
   import { bytes, dateTimeOfEpoch } from "$lib/services/format";
   import type { SaveInfo, SaveSlot, SaveSource, SavesView } from "$lib/types";
   import { ago } from "$lib/services/format";
+  import { currentStory, place } from "$lib/services/story";
   import KeptSaveCard from "$lib/components/saves/KeptSaveCard.svelte";
   import Sheet from "$lib/components/ui/Sheet.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
-  import Select from "$lib/components/ui/Select.svelte";
   import Confirm from "$lib/components/ui/Confirm.svelte";
   import Cover from "$lib/components/ui/Cover.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
 
-  let build = $state(app.selected?.id ?? app.installs[0]?.id ?? "");
+  const build = $derived(app.selected?.id ?? "");
   let view = $state<SavesView | null>(null);
   let busy = $state(false);
   let pending = $state<SaveInfo | null>(null);
@@ -26,6 +26,8 @@
   let sourcesOpen = $state(false);
   let sources = $state<SaveSource[] | null>(null);
   let importing = $state<string | null>(null);
+  let rewind = $state<SaveSlot | null>(null);
+  let rewindOpen = $state(false);
 
   async function rename(s: SaveInfo, name: string): Promise<boolean> {
     const v = await app.run(() => api.saveRename(s.id, name, build || null));
@@ -89,7 +91,25 @@
     }
     return out;
   }
-  const latest = (slots: SaveSlot[]) => slots.find((s) => s.title.startsWith("(Autosave)"))?.title.replace(/^\(Autosave\)\s*/, "") ?? null;
+  const latest = (slots: SaveSlot[]) => currentStory(slots).title || null;
+  const points = $derived(
+    (view?.current ?? [])
+      .filter((s) => s.name.startsWith("SARC"))
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 6),
+  );
+
+  async function usePoint() {
+    const s = rewind;
+    if (!s) return;
+    busy = true;
+    const v = await app.run(() => api.saveUseSlot(build || null, s.name));
+    busy = false;
+    if (v) {
+      view = v;
+      toasts.show(`${s.title.replace(/^\(Autosave\)\s*/, "")} is the autosave now. It loads the next time you play.`, "ok");
+    }
+  }
   const slotCount = (slots: SaveSlot[]) => slots.filter((s) => s.name.startsWith("SARC")).length;
 
   function ask(s: SaveInfo) {
@@ -184,11 +204,10 @@
             <Button size="sm" variant="ghost" onclick={() => void resetFolder()}><RotateCcw class="size-3.5" />Use each build's own</Button>
           </div>
         {:else}
-          <p class="flex items-center gap-2 font-medium"><Layers class="size-4 text-accent-strong" />Each build keeps its own saves</p>
-          {#if app.installs.length}
-            <div class="mt-3 flex flex-wrap items-center gap-2">
-              <Select class="w-56" label="Build" bind:value={build} options={app.installs.map((i) => ({ value: i.id, label: i.name }))} />
-              <Button size="sm" disabled={!build} onclick={() => void app.run(() => api.openSaves(build || null))}><FolderOpen class="size-3.5" />Open</Button>
+          <p class="flex items-center gap-2 font-medium"><Layers class="size-4 text-accent-strong" />{buildName ? `${buildName} keeps its own saves` : "Each build keeps its own saves"}</p>
+          {#if build}
+            <div class="mt-3">
+              <Button size="sm" onclick={() => void app.run(() => api.openSaves(build))}><FolderOpen class="size-3.5" />Open this save folder</Button>
             </div>
             <p class="mt-2 truncate text-xs text-faint selectable" title={view?.target}>{view?.target}</p>
           {:else}
@@ -211,6 +230,7 @@
           {@const l = latest(view.current)}
           {#if l}<p class="font-medium">Last autosave: {l}</p>{/if}
           <p class="mt-1 text-xs text-muted">{slotCount(view.current)} save {slotCount(view.current) === 1 ? "slot" : "slots"}</p>
+          <Button class="mt-3" size="sm" variant="ghost" onclick={() => void app.run(() => api.openSaves(shared ? null : build || null))}><FolderOpen class="size-3.5" />Open the save folder</Button>
           <div class="mt-3 flex flex-wrap gap-1.5">
             {#each stories(view.current).slice(0, 10) as t (t)}<span class="rounded-md bg-surface-3 px-2 py-0.5 text-[11px] text-muted">{t}</span>{/each}
           </div>
@@ -228,6 +248,30 @@
         {/if}
       </div>
     </section>
+
+    {#if points.length}
+      <div class="mb-3 flex items-baseline gap-3">
+        <h2 class="eyebrow flex-1">Recent saves in the game</h2>
+        <span class="text-xs text-faint">Putting one back copies what is there now into Your backups first.</span>
+      </div>
+      <div class="mb-10 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
+        {#each points as s, k (s.name)}
+          {@const title = s.title.replace(/^\(Autosave\)\s*/, "")}
+          {@const at = place(title)}
+          {@const newest = k === 0}
+          <article class="panel flex flex-col gap-2 p-3" style="--hue: {at ? (at.chapter * 57) % 360 : 260}">
+            <div>
+              <p class="text-[10px] font-bold tracking-[0.16em] text-faint uppercase">{at ? `Chapter ${at.chapter}` : "Save"}{at?.pct != null ? ` · ${at.pct}%` : ""}</p>
+              <p class="mt-1 truncate font-display text-[18px] leading-tight font-bold tracking-wide uppercase">{title || s.name}</p>
+              <p class="mt-0.5 text-[11px] text-faint">{s.at ? dateTimeOfEpoch(s.at) : ""}{s.title.startsWith("(Autosave)") ? " · autosave" : ""}</p>
+            </div>
+            <Button size="sm" variant={newest ? "ghost" : "primary"} disabled={busy || newest && s.title.startsWith("(Autosave)")} onclick={() => { rewind = s; rewindOpen = true; }}>
+              {newest && s.title.startsWith("(Autosave)") ? "In the game now" : "Put this back"}
+            </Button>
+          </article>
+        {/each}
+      </div>
+    {/if}
 
     <!-- Saves the player kept -->
     <div class="mb-3 flex flex-wrap items-center gap-2">
@@ -337,6 +381,14 @@
   danger={mode === "drop"}
   action={mode === "drop" ? "Remove" : pending?.id.startsWith("backup:") ? "Restore" : "Use this save"}
   onConfirm={() => void apply()}
+/>
+
+<Confirm
+  bind:open={rewindOpen}
+  title="Put this save back?"
+  body="{rewind ? rewind.title.replace(/^\(Autosave\)\s*/, '') : 'This save'} becomes the autosave, so the game loads it next. What is in the game now is copied to Your backups first. The other slots stay."
+  action="Put it back"
+  onConfirm={() => void usePoint()}
 />
 
 <Sheet bind:open={sourcesOpen} title="Saves from other launchers" description="Game saves other launchers and builds keep on this PC. Importing copies one into Your saves; the original stays." width="w-[620px]">

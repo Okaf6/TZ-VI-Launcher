@@ -190,6 +190,7 @@ pub async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
 /// PortWatch, and where Rust and its build tools come from.
 const OPEN_OK: &[&str] = &[
     "https://github.com/",
+    "https://git.larpcity.xyz/",
     "https://portwatch-vi.xyz/",
     "https://rustup.rs/",
     "https://visualstudio.microsoft.com/",

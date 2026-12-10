@@ -31,6 +31,8 @@ pub struct Pack {
     pub minimize: bool,
     #[serde(default = "violet")]
     pub accent: String,
+    #[serde(default = "night")]
+    pub theme: String,
     #[serde(default)]
     pub builds: Vec<BuildPack>,
 }
@@ -73,6 +75,9 @@ fn mnk() -> String {
 }
 fn violet() -> String {
     "violet".into()
+}
+fn night() -> String {
+    "night".into()
 }
 
 fn now() -> u64 {
@@ -143,6 +148,7 @@ fn current(name: &str) -> Pack {
         controls: c.controls,
         minimize: c.minimize,
         accent: c.accent,
+        theme: c.theme,
         builds,
     }
 }
@@ -169,6 +175,9 @@ fn apply(state: &crate::AppState, pack: &Pack) -> Result<PackApplied, String> {
     }
     if matches!(pack.accent.as_str(), "violet" | "pink" | "cyan" | "lime" | "amber") {
         c.accent = pack.accent.clone();
+    }
+    if play::known_theme(&pack.theme) {
+        c.theme = pack.theme.clone();
     }
     c.minimize = pack.minimize;
     play::save_config(&c)?;

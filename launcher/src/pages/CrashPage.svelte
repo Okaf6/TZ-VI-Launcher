@@ -11,7 +11,6 @@
   import type { CrashEntry } from "$lib/types";
   import Button from "$lib/components/ui/Button.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
-  import Select from "$lib/components/ui/Select.svelte";
   import Confirm from "$lib/components/ui/Confirm.svelte";
 
   /** One thing that went wrong: from the build's crash logs or a session that crashed. */
@@ -23,7 +22,7 @@
     text: string;
   }
 
-  let build = $state(app.selected?.id ?? app.installs[0]?.id ?? "");
+  const build = $derived(app.selected?.id ?? "");
   const inst = $derived(app.installs.find((i) => i.id === build) ?? null);
   const larp = $derived(inst ? isLarp(inst) : false);
 
@@ -52,8 +51,10 @@
     const list: Found[] = (entries ?? []).map((e, n) => ({ id: `log-${n}`, time: e.time, from: e.source === "larp" ? "Crash log" : "Game report", title: e.title, text: e.text }));
     for (const s of app.sessionsOf(build).filter((s) => s.ended_how === "crashed").slice(0, 12)) {
       const code = s.exit_code !== null ? hexCode(s.exit_code) : null;
-      const lines = [code ? `exit code ${code}` : "The game stopped without an exit code", ...s.errors];
-      list.push({ id: `session-${s.started}`, time: s.ended, from: "Session", title: code ? `Stopped with ${code}` : "Stopped unexpectedly", text: lines.join("\n") });
+      const mods = s.setup?.mods && s.setup.mods !== "no mods" ? s.setup.mods : "";
+      const lines = [code ? `exit code ${code}` : "The game stopped without an exit code", mods ? `mods: ${mods}` : "", ...s.errors];
+      const title = mods ? `${code ? `Stopped with ${code}` : "Stopped unexpectedly"}, ${mods} on` : code ? `Stopped with ${code}` : "Stopped unexpectedly";
+      list.push({ id: `session-${s.started}`, time: s.ended, from: "Session", title, text: lines.filter(Boolean).join("\n") });
     }
     return list.sort((a, b) => b.time - a.time);
   });
@@ -127,10 +128,9 @@
   <div class="mb-6 flex flex-wrap items-end gap-4">
     <div class="min-w-0 flex-1">
       <h1 class="page-title flex items-center gap-3"><span class="icon-well"><LifeBuoy /></span>Crash helper</h1>
-      <p class="mt-1 text-muted">Pick a crash below or paste an exit code or a crash log: you get what it means and the usual fix.</p>
+      <p class="mt-1 text-muted">{inst ? `${inst.name}. ` : ""}Pick a crash below or paste an exit code or a crash log: you get what it means and the usual fix.</p>
     </div>
     {#if app.installs.length}
-      <Select label="Build" bind:value={build} options={app.installs.map((i) => ({ value: i.id, label: i.name }))} class="w-56" />
       <Button variant="ghost" busy={loading} onclick={() => void load()} aria-label="Read the crash logs again"><RefreshCw class="size-3.5" /></Button>
     {/if}
   </div>

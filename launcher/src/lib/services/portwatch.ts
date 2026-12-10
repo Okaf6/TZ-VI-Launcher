@@ -46,8 +46,23 @@ export function entries(pw: PortWatch | null, rt: RtMode): Entry[] {
   for (const [key, b] of Object.entries(pw?.community?.builds ?? {})) {
     list.push({ key: safeId(key), name: b.name || key, repo: b.repo ?? null, pw: b, effort: pw ? effortFor(pw, b) : null });
   }
+  // LarpCity Neo is published on the same forge as LarpCity. PortWatch does not
+  // list it yet, so it has no score; the Builds sheet still offers its releases.
+  if (pw?.community && !list.some((e) => e.repo?.toLowerCase() === "larpcity/larpcity-neo")) {
+    list.push({ key: "larpcity-neo", name: "LarpCity Neo", repo: "larpcity/larpcity-neo", pw: null, effort: null });
+  }
   list.sort((a, b) => (scoreOf(modeOf(b.pw, rt)) ?? -1) - (scoreOf(modeOf(a.pw, rt)) ?? -1));
   return list;
+}
+
+/** The page for this repository. `larpcity/…` lives on its forge; GitHub no longer publishes it. */
+export function repoPage(repo: string): string {
+  return repo.toLowerCase().startsWith("larpcity/") ? `https://git.larpcity.xyz/${repo}` : `https://github.com/${repo}`;
+}
+
+/** The short name of the site that publishes this repository. */
+export function repoHost(repo: string | null): string {
+  return repo?.toLowerCase().startsWith("larpcity/") ? "git.larpcity.xyz" : "GitHub";
 }
 
 /** The flagged group this repository is in, if PortWatch lists it. */
@@ -94,29 +109,6 @@ export function windowsAsset(a: Asset): boolean {
   const n = a.name.toLowerCase();
   if (!/\.(zip|7z|exe)$/.test(n)) return false;
   return !/(linux|proton|macos|darwin|steamdeck|\.appimage)/.test(n);
-}
-
-/** The card a release's tag is for ("amd", "arc", "linux"), "" for the NVIDIA or only line. LarpCity's
- *  1.3.1 pre-releases give each card its own release (v1.3.1-amd-rc.3 beside v1.3.1-rc.3). */
-export function tagCard(tag: string): string {
-  const parts = tag.toLowerCase().split(/[^a-z0-9]+/);
-  if (parts.includes("amd")) return "amd";
-  if (parts.includes("arc") || parts.includes("intel")) return "arc";
-  if (parts.includes("linux") || parts.includes("proton")) return "linux";
-  return "";
-}
-
-/** Releases for this PC's card, where the repository splits its releases by card in the tag. */
-export function releasesForCard<R extends { tag: string }>(releases: R[], vendor: string): R[] {
-  const rest = releases.filter((r) => tagCard(r.tag) !== "linux");
-  const mine = vendor === "amd" ? "amd" : vendor === "intel" ? "arc" : vendor === "nvidia" ? "" : null;
-  if (mine === null || !rest.some((r) => tagCard(r.tag) !== "")) return rest;
-  return rest.filter((r) => tagCard(r.tag) === mine);
-}
-
-/** A package that only updates an install (LarpCity's -UPDATE.zip). */
-export function updateOnly(a: Asset): boolean {
-  return /(^|[^a-z])update([^a-z]|$)/.test(a.name.toLowerCase());
 }
 
 /** The file most people want: Windows, the full package, for this PC's card when there is a choice. */

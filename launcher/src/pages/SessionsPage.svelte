@@ -15,7 +15,7 @@
 
   let sessions = $state<Session[] | null>(null);
   let confirmClear = $state(false);
-  let filter = $state("all");
+  let every = $state(false);
   let opened = $state<Session | null>(null);
   let doomed = $state<Session | null>(null);
   let confirmDelete = $state(false);
@@ -29,8 +29,7 @@
     void load();
   });
 
-  const builds = $derived([...new Set((sessions ?? []).map((s) => s.build))]);
-  const shown = $derived((sessions ?? []).filter((s) => filter === "all" || s.build === filter));
+  const shown = $derived((sessions ?? []).filter((s) => every || s.build === (app.selected?.id ?? "")));
 
   const summary = $derived.by(() => {
     const list = shown;
@@ -46,12 +45,6 @@
       low1: mean((s) => s.fps.low1),
       crashes: list.filter((s) => s.ended_how === "crashed").length,
     };
-  });
-
-  const names = $derived.by(() => {
-    const map = new Map<string, string>();
-    for (const s of sessions ?? []) if (!map.has(s.build)) map.set(s.build, s.name);
-    return [...map.entries()].map(([build, name]) => ({ value: build, label: name }));
   });
 
   const tone = (v: number | null) => (v === null ? "var(--text-faint)" : v >= 30 ? "var(--ok)" : v >= 24 ? "var(--warn)" : "var(--bad)");
@@ -102,11 +95,9 @@
   <div class="flex items-end gap-4 px-8 pt-8 pb-4">
     <div class="flex-1">
       <h1 class="page-title flex items-center gap-3"><span class="icon-well"><History /></span>Sessions</h1>
-      <p class="mt-1 text-muted">Every time you played: frame rate, how long, and how it ended.</p>
+      <p class="mt-1 text-muted">{every ? "Every build." : `${app.selected?.name ?? "This build"}.`} Frame rate, how long, and how it ended.</p>
     </div>
-    {#if builds.length > 1}
-      <Segmented label="Build" value={filter} options={[{ value: "all", label: "All" }, ...names]} onChange={(v) => (filter = v)} />
-    {/if}
+    <Segmented label="Which sessions" value={every ? "every" : "this"} options={[{ value: "this", label: app.selected?.name ?? "This build" }, { value: "every", label: "Every build" }]} onChange={(v) => (every = v === "every")} />
     {#if sessions?.length}<Button variant="danger" size="sm" onclick={() => (confirmClear = true)}>Clear all</Button>{/if}
   </div>
 
@@ -145,7 +136,7 @@
                   {s}
                   i={k}
                   timeOnly
-                  showName={filter === "all"}
+                  showName={every}
                   onOpen={() => (opened = s)}
                   onDelete={() => {
                     doomed = s;

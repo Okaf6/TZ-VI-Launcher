@@ -5,7 +5,7 @@
   import { jobs } from "$lib/stores/jobs.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
   import { system } from "$lib/stores/system.svelte";
-  import { blockOf, bestAsset, releasesForCard, updateOnly, fpsOf, modeOf, scoreOf, windowsAsset, FEATURE_NAMES } from "$lib/services/portwatch";
+  import { blockOf, bestAsset, fpsOf, modeOf, repoHost, repoPage, scoreOf, windowsAsset, FEATURE_NAMES } from "$lib/services/portwatch";
   import { ago, bytes, dateOf, grouped, num, pct } from "$lib/services/format";
   import type { Asset, Entry, GitHubInfo, Release } from "$lib/types";
   import Sheet from "$lib/components/ui/Sheet.svelte";
@@ -34,9 +34,16 @@
   const id = $derived(installed?.id ?? entry.key);
   const busy = $derived(jobs.running(id));
   const data = $derived(gh?.data ?? null);
-  const usable = $derived(releasesForCard((data?.releases ?? []).filter((r) => r.assets.some(windowsAsset)), system.vendor).slice(0, 3));
+  /** Every Windows release the forge or GitHub returned, newest first, tests included. */
+  const usable = $derived((data?.releases ?? []).filter((r) => r.assets.some(windowsAsset)));
+  function isTest(r: Release): boolean {
+    if (r.prerelease === true) return true;
+    return /\b(test|experimental|pre-release|prerelease)\b|(^|[^a-z])rc([.\d]|$)/i.test(`${r.tag} ${r.name ?? ""}`);
+  }
+  const stableTag = $derived(usable.find((r) => !isTest(r))?.tag ?? "");
   const features = $derived(Object.entries(entry.pw?.features ?? {}).filter((x): x is [string, number] => typeof x[1] === "number"));
   const vendors = $derived(Object.entries(m?.byVendor ?? {}));
+  const host = $derived(repoHost(entry.repo));
 
   async function loadGitHub(force: boolean) {
     if (!entry.repo || why) return;
@@ -74,7 +81,7 @@
       <div class="min-w-0">
         <h2 class="font-display text-lg leading-tight font-semibold">{entry.name}</h2>
         {#if entry.repo}
-          <button type="button" class="flex items-center gap-1 text-xs text-muted hover:text-accent-strong" onclick={() => void app.run(() => api.openUrl(`https://github.com/${entry.repo}`))}>
+          <button type="button" class="flex items-center gap-1 text-xs text-muted hover:text-accent-strong" onclick={() => void app.run(() => api.openUrl(repoPage(entry.repo ?? "")))}>
             {entry.repo}<ExternalLink class="size-3" />
           </button>
         {/if}
@@ -158,7 +165,7 @@
     <section class="flex flex-col gap-3">
       <div class="flex items-center gap-2">
         <h3 class="flex-1 eyebrow">Get it</h3>
-        {#if gh}<span class="text-[11px] text-faint">GitHub asked {ago(gh.age)}</span>{/if}
+        {#if gh}<span class="text-[11px] text-faint">{host} asked {ago(gh.age)}</span>{/if}
         <Button size="sm" variant="ghost" busy={ghLoading} onclick={() => void loadGitHub(true)} disabled={!!why}><RefreshCw class="size-3.5" />Ask again</Button>
       </div>
 
@@ -187,20 +194,24 @@
       {:else if ghLoading && !gh}
         <div class="h-24 skeleton rounded-lg"></div>
       {:else if !data}
-        <Empty title="GitHub did not answer" body={gh?.error ?? "Check the connection and ask again."} tone="bad" />
+        <Empty title={`${host} did not answer`} body={gh?.error ?? "Check the connection and ask again."} tone="bad" />
       {:else if data.status === 451}
-        <Empty title="Taken down" body="GitHub says this repository was taken down (451, a DMCA notice)." tone="bad" />
+        <Empty title="Taken down" body={`${host} says this repository was taken down (451, a DMCA notice).`} tone="bad" />
       {:else if data.status !== 200}
-        <Empty title="Repository unavailable" body="GitHub answered {data.status}{data.message ? `: ${data.message}` : ''}. It is gone or private." tone="bad" />
+        <Empty title="Repository unavailable" body={`${host} answered ${data.status}${data.message ? `: ${data.message}` : ""}. It is gone or private.`} tone="bad" />
       {:else}
+        {#if entry.repo?.toLowerCase().startsWith("larpcity/")}
+          <p class="text-xs text-muted">Releases come from git.larpcity.xyz. The old GitHub page for this build is not updated.</p>
+        {/if}
         {#each usable as r, n (r.tag)}
-          {@const best = bestAsset(installed ? r.assets : r.assets.filter((a) => !updateOnly(a)), system.vendor)}
+          {@const best = bestAsset(r.assets, system.vendor)}
           <div class="panel overflow-hidden p-0!">
             <div class="flex items-center gap-2 px-3.5 pt-2.5 pb-1">
               <p class="font-medium">{r.name || r.tag}</p>
               <span class="text-xs text-muted">{r.tag} · {dateOf(r.published)}</span>
               {#if n === 0}<Badge tone="ok">Newest</Badge>{/if}
-              {#if r.prerelease}<Badge tone="warn">Pre-release</Badge>{/if}
+              {#if isTest(r)}<Badge tone="warn">Pre-release</Badge>{/if}
+              {#if r.tag === stableTag && usable[0] && isTest(usable[0])}<Badge tone="ok">Latest stable</Badge>{/if}
               <span class="flex-1"></span>
               {#if r.url}
                 <Button size="sm" variant="ghost" onclick={() => void app.run(() => api.openUrl(r.url ?? ""))}>Release page<ExternalLink class="size-3" /></Button>
@@ -212,7 +223,7 @@
                   <span class="min-w-0 flex-1 truncate text-[13px]">{a.name}</span>
                   {#if a === best}<Badge tone="ok">Suggested</Badge>{/if}
                   <span class="w-20 text-right text-xs text-muted tabular">{bytes(a.size)}</span>
-                  <Button size="sm" variant={a === best ? "primary" : "secondary"} disabled={busy || (!installed && updateOnly(a))} title={!installed && updateOnly(a) ? "Only updates an install: install a FULL package first" : undefined} onclick={() => void install(r, a)}>
+                  <Button size="sm" variant={a === best ? "primary" : "secondary"} disabled={busy} onclick={() => void install(r, a)}>
                     {installed ? (a.name.toLowerCase().includes("update") ? "Update" : "Install over") : "Install"}
                   </Button>
                 </div>
@@ -231,10 +242,12 @@
             <p class="font-medium">Build from source</p>
             <span class="text-xs text-muted">{branch}{data.repo?.pushed ? ` · last change ${dateOf(data.repo.pushed)}` : ""}</span>
             <span class="flex-1"></span>
-            <Button size="sm" disabled={busy || !tc?.cargo || !tc.msvc} onclick={() => void build(branch)}>Build it</Button>
+            <Button size="sm" disabled={busy || entry.repo?.toLowerCase() === "larpcity/larpcity-neo" || !tc?.cargo || !tc.msvc} onclick={() => void build(branch)}>Build it</Button>
           </div>
           <p class="text-xs text-muted">
-            {#if !tc}
+            {#if entry.repo?.toLowerCase() === "larpcity/larpcity-neo"}
+              The playable build is a release zip. It starts through its own bin\launch.ps1, the same way its series-x.cmd does. Building this source here does not produce that package.
+            {:else if !tc}
               Checking for Rust…
             {:else if !tc.cargo}
               Needs Rust from <button type="button" class="text-accent-strong hover:underline" onclick={() => void api.openUrl("https://rustup.rs/")}>rustup.rs</button>, then Visual Studio's C++ build tools.
@@ -247,7 +260,7 @@
           </p>
         </div>
         <p class="text-[11px] text-faint">
-          GitHub: {data.repo?.stars ?? 0} stars{data.repo?.license ? `, ${data.repo.license}` : ""}{data.repo?.archived ? ", archived" : ""}.
+          {host}: {data.repo?.stars ?? 0} stars{data.repo?.license ? `, ${data.repo.license}` : ""}{data.repo?.archived ? ", archived" : ""}.
         </p>
       {/if}
     </section>

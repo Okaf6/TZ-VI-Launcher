@@ -1,8 +1,13 @@
 <script lang="ts">
-  import { FolderOpen, Terminal, TriangleAlert, CircleCheck, Square, Clock, Monitor, Cpu } from "@lucide/svelte";
+  import { FolderOpen, Terminal, TriangleAlert, CircleCheck, Square, Clock, Monitor, Cpu, LifeBuoy, Gauge, Puzzle, Eraser } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
+  import { system } from "$lib/stores/system.svelte";
+  import { toasts } from "$lib/stores/toast.svelte";
   import { dateTimeOfEpoch, duration, num } from "$lib/services/format";
+  import { changeDelta, modCost, setupLine } from "$lib/services/sessions";
+  import { explain, hexCode, type CrashAction } from "$lib/services/crash";
+  import { isLarp, shaderHeapMb } from "$lib/services/builds";
   import type { Session } from "$lib/types";
   import Sheet from "$lib/components/ui/Sheet.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -87,6 +92,74 @@
       : [],
   );
   const errors = $derived((s?.errors ?? []).map(plain).filter(Boolean));
+  const setup = $derived(s ? setupLine(s) : "");
+  const changed = $derived(s ? changeDelta(app.sessionsOf(s.build), s) : null);
+  const cost = $derived(s ? modCost(app.sessionsOf(s.build), s.setup?.mods ?? "") : null);
+  const crashText = $derived(s ? [s.exit_code !== null ? `exit code ${hexCode(s.exit_code)}` : "", ...s.errors].filter(Boolean).join("\n") : "");
+  const crashHit = $derived(s?.ended_how === "crashed" ? (explain(crashText)[0] ?? null) : null);
+  const modsOn = $derived(!!s?.setup?.mods && s.setup.mods !== "no mods");
+  const inst = $derived(s ? (app.installs.find((i) => i.id === s.build) ?? null) : null);
+  const larp = $derived(inst ? isLarp(inst) : false);
+  const nvidia = $derived((system.info?.gpu ?? "").toLowerCase().includes("nvidia"));
+  const crashButtons = $derived.by(() => {
+    if (!crashHit && !modsOn) return [] as { a: CrashAction; label: string }[];
+    const labels: Record<CrashAction, string> = {
+      "nv-heap": "Bigger NVIDIA shader cache",
+      "no-mods": "Play without mods",
+      "clear-shaders": "Clear shaders",
+      settings: "Settings",
+      "game-folder": "Game folder",
+      console: "Console",
+    };
+    const out: { a: CrashAction; label: string }[] = [];
+    const push = (a: CrashAction) => {
+      if (a === "nv-heap" && !(larp && nvidia)) return;
+      if (a === "clear-shaders" && !larp) return;
+      if (a === "no-mods" && !inst) return;
+      if (!out.some((x) => x.a === a)) out.push({ a, label: labels[a] });
+    };
+    if (modsOn) push("no-mods");
+    for (const a of crashHit?.actions ?? []) push(a);
+    return out;
+  });
+  let note = $state("");
+  let noting = $state(false);
+  $effect(() => {
+    note = s?.note ?? "";
+  });
+
+  async function saveNote() {
+    if (!s) return;
+    noting = true;
+    const ok = await app.run(() => api.setSessionNote(s.build, s.started, note));
+    noting = false;
+    if (ok) toasts.show(note.trim() ? "Note saved." : "Note cleared.", "ok");
+  }
+
+  async function crashAct(a: CrashAction) {
+    if (!s) return;
+    const inst = app.installs.find((i) => i.id === s.build);
+    if (a === "nv-heap" && inst) {
+      const mb = shaderHeapMb(system.info?.vram_gb);
+      const ok = await app.run(() => api.nvProfile(inst.id, mb));
+      if (ok !== null) toasts.show(`Windows asks for Administrator, then sets the shader heap to ${mb === 2048 ? "2 GB" : "1 GB"}.`, "ok");
+    } else if (a === "no-mods" && inst) {
+      onClose();
+      await app.play(inst.id, true);
+    } else if (a === "clear-shaders" && inst) {
+      const cleared = await app.run(() => api.shaderClear(inst.id));
+      if (cleared) toasts.show("Shader cache cleared. The next start builds it again.", "ok");
+    } else if (a === "settings") {
+      onClose();
+      app.openBuild(s.build);
+    } else if (a === "game-folder") {
+      onClose();
+      app.open("settings");
+    } else {
+      onClose();
+      app.open("console");
+    }
+  }
 </script>
 
 {#if s}
@@ -100,9 +173,58 @@
         <span class="flex items-center gap-1"><Monitor class="size-3.5" />{s.console || "no console"}</span>
         <span class="flex items-center gap-1"><Cpu class="size-3.5" />{s.launch === "script" ? "build's own script" : "its program"}</span>
       </p>
+      {#if setup}<p class="mt-1.5 text-[12.5px] text-fg/80">{setup}</p>{/if}
     {/snippet}
 
     <div class="flex flex-col gap-4 px-5 pb-5">
+      <form
+        class="flex items-center gap-2"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void saveNote();
+        }}
+      >
+        <input
+          class="h-8 min-w-0 flex-1 rounded-md bg-surface-3 px-2.5 text-[13px] outline-none ring-1 ring-inset ring-line placeholder:text-faint focus:ring-accent"
+          maxlength="80"
+          placeholder="A note for this run"
+          aria-label="Note for this session"
+          bind:value={note}
+        />
+        <Button size="sm" type="submit" busy={noting} disabled={note.trim() === (s.note ?? "").trim()}>Save note</Button>
+      </form>
+
+      {#if changed}
+        <p class="text-[12.5px] text-muted">
+          <span class="font-semibold text-fg">{changed.what}</span>
+          <span class={changed.avg >= 0 ? "text-ok" : "text-bad"}> {changed.avg >= 0 ? "+" : ""}{num(changed.avg)} avg</span>
+          {#if changed.low1 !== null}<span class={changed.low1 >= 0 ? "text-ok" : "text-bad"}>, {changed.low1 >= 0 ? "+" : ""}{num(changed.low1)} on the 1% low</span>{/if}
+          <span> vs the {changed.runs === 1 ? "run" : `${changed.runs} runs`} before.</span>
+        </p>
+      {/if}
+      {#if cost}
+        <p class="text-[12.5px] text-muted">
+          Last {cost.withN} with {s.setup?.mods}: <span class="num text-fg">{num(cost.withAvg)}</span> avg.
+          Last {cost.bareN} with mods off: <span class="num text-fg">{num(cost.bareAvg)}</span> avg.
+        </p>
+      {/if}
+
+      {#if s.ended_how === "crashed"}
+        <section class="rounded-lg border border-bad/30 bg-bad/8 px-4 py-3">
+          <p class="text-[10.5px] font-bold tracking-[0.12em] text-bad uppercase">{crashHit?.title ?? "The game stopped"}{modsOn ? ` · ${s.setup.mods} on` : ""}</p>
+          <p class="mt-1 text-[12.5px] text-muted">{crashHit?.means ?? exitText(s.exit_code)}</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            {#each crashButtons as b, k (b.a)}
+              <Button size="sm" variant={k === 0 ? "primary" : "ghost"} onclick={() => void crashAct(b.a)}>
+                {#if b.a === "nv-heap"}<Gauge class="size-3.5" />{:else if b.a === "no-mods"}<Puzzle class="size-3.5" />{:else if b.a === "clear-shaders"}<Eraser class="size-3.5" />{/if}
+                {b.label}
+              </Button>
+            {/each}
+            <Button size="sm" variant="ghost" onclick={() => { onClose(); app.open("crash"); }}><LifeBuoy class="size-3.5" />Crash helper</Button>
+          </div>
+        </section>
+      {/if}
+
       <!-- How it ended. -->
       <div
         class="stripe relative flex items-center gap-3 rounded-lg border border-line bg-card px-4 py-3"

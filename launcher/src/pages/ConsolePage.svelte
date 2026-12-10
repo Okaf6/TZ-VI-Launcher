@@ -10,7 +10,7 @@
 
   type View = "game" | "all" | "mods";
 
-  let build = $state(app.running ?? app.selected?.id ?? "");
+  const build = $derived(app.selected?.id ?? "");
   let view = $state<View>("game");
   /** With "mods": one mod's log, or "mods" for all of them. */
   let modLog = $state("mods");
@@ -126,11 +126,8 @@
   <div class="flex items-end gap-3 px-8 pt-8 pb-4">
     <div class="flex-1">
       <h1 class="page-title flex items-center gap-3"><span class="icon-well"><Terminal /></span>Console</h1>
-      <p class="mt-1 truncate text-muted">The build's newest game log and the logs its mods write, coloured by what each line is.</p>
+      <p class="mt-1 truncate text-muted">{app.installs.find((i) => i.id === build)?.name ?? "No build selected"}. The newest game log and the logs its mods write.</p>
     </div>
-    {#if app.installs.length}
-      <Select class="w-44" label="Build" bind:value={build} options={app.installs.map((i) => ({ value: i.id, label: i.name }))} />
-    {/if}
     <Segmented
       label="Which logs"
       value={view}

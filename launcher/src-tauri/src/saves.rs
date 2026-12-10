@@ -4,9 +4,9 @@
 //! slot (`Player~<hash>`, `SARC0000~<hash>`, …), each with a `v<N>` folder holding `0` (the
 //! data), `1` (the header, with the slot's title) and `manifest`. The profile itself is the
 //! `storage` folder beside `saves`: without it the game treats the profile as empty and starts a
-//! new story. A build's data folder is its own `app\data` (larp builds force that), unless the
-//! player picks one shared save folder: then the launcher links each build's `saves` folder to it
-//! (a directory junction) when Play starts.
+//! new story. A build's data folder sits beside its `bin\` (`app\data`, or the wrapper folder a
+//! zip kept, such as `LarpNeo\data`). Unless the player picks one shared save folder: then the
+//! launcher links each build's `saves` folder to it (a directory junction) when Play starts.
 //!
 //! Using a save always copies what was there into `save-backups\` first, so nothing is lost.
 
@@ -47,6 +47,8 @@ pub struct Slot {
     name: String,
     /// The title the game shows for it ("Gone Fishing"), from its header.
     title: String,
+    /// When the game last wrote this slot (seconds since 1970). 0 for a built-in save.
+    at: u64,
 }
 
 #[derive(Serialize)]
@@ -90,9 +92,13 @@ fn title_of(header: &[u8]) -> String {
     String::from_utf16_lossy(&words)
 }
 
-fn display_slot(name: &str, title: String) -> Slot {
+fn written_at(path: &Path) -> u64 {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn display_slot(name: &str, title: String, at: u64) -> Slot {
     let kind = name.split('~').next().unwrap_or(name).to_string();
-    Slot { name: kind, title }
+    Slot { name: kind, title, at }
 }
 
 /// Slot order: Player first, then SARC0000…, settings last.
@@ -127,8 +133,9 @@ fn slots_in(user: &Path) -> Vec<Slot> {
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
             let v = newest_version(&e.path())?;
-            let header = std::fs::read(v.join("1")).unwrap_or_default();
-            Some(display_slot(&name, title_of(&header)))
+            let header_path = v.join("1");
+            let header = std::fs::read(&header_path).unwrap_or_default();
+            Some(display_slot(&name, title_of(&header), written_at(&header_path)))
         })
         .collect();
     out.sort_by_key(slot_rank);
@@ -153,7 +160,7 @@ fn pack_info(p: &Pack) -> SaveInfo {
             full = true;
         }
         if file == "1" {
-            slots.push(display_slot(slot, title_of(baked::BLOBS[*blob])));
+            slots.push(display_slot(slot, title_of(baked::BLOBS[*blob]), 0));
         }
     }
     slots.sort_by_key(slot_rank);
@@ -174,9 +181,38 @@ fn normalize_custom(p: &Path) -> PathBuf {
     p.to_path_buf()
 }
 
+/// A save written beside `app\` when the game reads a wrapper folder (`LarpNeo\data`). Move it
+/// once, keeping a backup of whatever the game already had, so a save already chosen is the one
+/// the game loads.
+fn adopt_misplaced(id: &str) {
+    let right = install::data_dir(id).join(TITLE);
+    let wrong = build_dir(id).join("app").join("data").join(TITLE);
+    if same_path(&right, &wrong) {
+        return;
+    }
+    let from = wrong.join("saves");
+    if !has_slots(&user_dir(&from)) {
+        return;
+    }
+    let to = right.join("saves");
+    if has_slots(&user_dir(&to)) {
+        let _ = backup(&to, &user_dir(&to), id);
+    }
+    if copy_dir(&user_dir(&from), &user_dir(&to)).is_err() {
+        return;
+    }
+    let from_storage = storage_dir(&from);
+    if from_storage.is_dir() {
+        let _ = copy_dir(&from_storage, &storage_dir(&to));
+    }
+    let _ = std::fs::remove_dir_all(&from);
+    let _ = std::fs::remove_dir_all(&from_storage);
+}
+
 /// A build's own `saves` folder (the game's, under its data folder).
 fn build_saves(id: &str) -> PathBuf {
-    build_dir(id).join("app").join("data").join(TITLE).join("saves")
+    adopt_misplaced(id);
+    install::data_dir(id).join(TITLE).join("saves")
 }
 
 fn custom() -> Option<PathBuf> {
@@ -454,6 +490,73 @@ pub fn save_apply(state: tauri::State<AppState>, save: String, build: Option<Str
             write_storage(pack, &saves)?;
         }
     }
+    Ok(view(build.as_deref()))
+}
+
+fn slot_dir(user: &Path, kind: &str) -> Option<PathBuf> {
+    std::fs::read_dir(user).ok()?.flatten().find_map(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        (slot_ok(&name) && name.split('~').next() == Some(kind)).then(|| e.path())
+    })
+}
+
+fn is_autosave(dir: &Path) -> bool {
+    newest_version(dir).and_then(|v| std::fs::read(v.join("1")).ok()).is_some_and(|h| title_of(&h).starts_with("(Autosave)"))
+}
+
+/// Copies one slot's newest version into the next version, so that folder is the one just written.
+fn copy_version(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    let mut any = false;
+    for name in ["0", "1", "manifest"] {
+        let src = from.join(name);
+        if src.is_file() {
+            std::fs::copy(&src, to.join(name)).map_err(|e| format!("{}: {e}", src.display()))?;
+            any = true;
+        }
+    }
+    if !any {
+        return Err("That save has no files to put back.".into());
+    }
+    Ok(())
+}
+
+/// Puts one slot into the autosave, after the usual backup, so the game loads that mission next.
+/// The other slots stay. The slot name is the kind (`SARC0002`), not the hashed folder.
+#[tauri::command]
+pub fn save_use_slot(state: tauri::State<AppState>, build: Option<String>, slot: String) -> Result<SavesView, String> {
+    stopped(&state, build.as_deref())?;
+    let slot = slot.trim();
+    if !slot.starts_with("SARC") {
+        return Err("That is not a story save.".into());
+    }
+    let saves = target_saves(build.as_deref())?;
+    let user = user_dir(&saves);
+    let chosen = slot_dir(&user, slot).ok_or("That save is no longer in the folder.")?;
+    let src = newest_version(&chosen).ok_or("That save has no files to put back.")?;
+    let autos = std::fs::read_dir(&user)
+        .map(|d| d.flatten().collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter()
+        .find(|e| slot_ok(&e.file_name().to_string_lossy()) && is_autosave(&e.path()))
+        .map(|e| e.path())
+        .ok_or("There is no autosave yet. Play once, and the game makes one.")?;
+    if autos == chosen {
+        return Err("That save is already the autosave.".into());
+    }
+    let from = build.clone().filter(|_| custom().is_none()).unwrap_or_else(|| "shared folder".into());
+    backup(&saves, &user, &from)?;
+    let next = std::fs::read_dir(&autos)
+        .ok()
+        .map(|d| {
+            d.flatten()
+                .filter_map(|e| e.file_name().to_string_lossy().strip_prefix('v').and_then(|v| v.parse::<u64>().ok()))
+                .max()
+                .unwrap_or(0)
+        })
+        .unwrap_or(0)
+        + 1;
+    copy_version(&src, &autos.join(format!("v{next}")))?;
     Ok(view(build.as_deref()))
 }
 

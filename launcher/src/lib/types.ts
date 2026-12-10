@@ -12,8 +12,61 @@ export interface Config {
   selected: string;
   minimize: boolean;
   accent: Accent;
+  /** The window theme. Missing on a launcher that has not picked one yet. */
+  theme?: string;
   /** The shared save folder, or "" for each build's own. */
   save_dir: string;
+  /** The window drawn on the game. Off until Settings turns it on. */
+  overlay: OverlayCfg;
+}
+
+/** Which numbers the in-game overlay draws, and which corner of the game it sits in. */
+export interface OverlayCfg {
+  on: boolean;
+  corner: "tl" | "tr" | "bl" | "br";
+  fps: boolean;
+  avg: boolean;
+  low1: boolean;
+  frame: boolean;
+  draws: boolean;
+  ram: boolean;
+  vram: boolean;
+  game_ram: boolean;
+  cpu: boolean;
+  gpu: boolean;
+  /** "compact", "bars" or "graph". */
+  style: "compact" | "bars" | "graph";
+  /** The colour of the numbers and the graph. */
+  color: "white" | "green" | "amber" | "cyan";
+}
+
+/** One reading while a build is running. Missing numbers are ones the build has not reported yet. */
+export interface OverlayView {
+  fps: number | null;
+  avg: number | null;
+  low1: number | null;
+  frame_ms: number | null;
+  draws: number | null;
+  ram_used: number;
+  ram_total: number;
+  vram_used: number | null;
+  vram_total: number | null;
+  game_ram: number | null;
+  cpu: number | null;
+  corner: OverlayCfg["corner"];
+  show_fps: boolean;
+  show_avg: boolean;
+  show_low1: boolean;
+  show_frame: boolean;
+  show_draws: boolean;
+  show_ram: boolean;
+  show_vram: boolean;
+  show_game_ram: boolean;
+  show_cpu: boolean;
+  gpu: number | null;
+  show_gpu: boolean;
+  style: OverlayCfg["style"];
+  color: OverlayCfg["color"];
 }
 
 /** A saved setup, kept under the launcher's data folder. */
@@ -67,6 +120,23 @@ export interface Install {
   prefs: BuildPrefs;
   mods: ModRecord[];
   has_script: boolean;
+  /** The build's starter accepts an intro switch. */
+  has_intro: boolean;
+}
+
+/** One switch from a build's own `--help`, and the value Play will pass. */
+export interface CliFlag {
+  flag: string;
+  kind: "switch" | "choice" | "text" | string;
+  choices: string[];
+  default: string;
+  value: string;
+  about: string;
+}
+
+export interface CliView {
+  command: string;
+  flags: CliFlag[];
 }
 
 export interface BuildOption {
@@ -211,6 +281,26 @@ export interface Session {
   ended_how: "closed" | "stopped" | "crashed";
   fps: FpsStats;
   errors: string[];
+  /** Picture, mods and shaders at the start of the run. Empty on older sessions. */
+  setup: SessionSetup;
+  /** One line written on the session. */
+  note: string;
+}
+
+export interface SessionSetup {
+  resolution: string;
+  upscaler: string;
+  frame_generation: string;
+  preset: string;
+  /** Profile name, "no mods", or "mods on". */
+  mods: string;
+  shaders_cold: boolean;
+}
+
+export interface LivePlay {
+  fps: number | null;
+  avg: number | null;
+  low1: number | null;
 }
 
 export interface LogSource {
@@ -238,6 +328,8 @@ export interface SystemInfo {
   gpu: string;
   vram_gb: number;
   driver: string;
+  /** The date Windows reports for the driver, or "" when it has none. */
+  driver_date: string;
   ram_gb: number;
   commit_gb: number;
   cpu: string;
@@ -425,6 +517,8 @@ export interface SaveSlot {
   name: string;
   /** What the game shows for it, e.g. "Gone Fishing". */
   title: string;
+  /** When the game last wrote it (seconds since 1970). 0 for a built-in save. */
+  at: number;
 }
 
 export interface SaveInfo {

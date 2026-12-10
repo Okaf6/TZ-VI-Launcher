@@ -1038,6 +1038,18 @@ fn on_now(files: &[ModFile]) -> Vec<String> {
     on
 }
 
+/// What a session should say was on: the profile name, `no mods`, or `mods on`.
+pub fn setup_mods(id: &str, no_mods: bool) -> String {
+    if no_mods {
+        return "no mods".into();
+    }
+    let Ok(mods) = build_mods(id.to_owned()) else { return String::new() };
+    if mods.files.iter().all(|f| !f.on) {
+        return "no mods".into();
+    }
+    profiles_view(id).ok().and_then(|p| p.active).filter(|n| !n.is_empty()).unwrap_or_else(|| "mods on".into())
+}
+
 /// The profiles, with `active` cleared when the files were switched since.
 fn profiles_view(id: &str) -> Result<ModProfiles, String> {
     let mut p = load_profiles(id);

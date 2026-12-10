@@ -44,7 +44,7 @@
     </section>
 
     <section class="panel mb-7 grid grid-cols-2 gap-x-8 px-5 text-[13px]">
-      {#each [["Graphics card", i.gpu], ["Driver", i.driver], ["Processor", i.cpu], ["Windows", i.os], ["AVX2", i.avx2 ? "Yes" : "No"]] as [k, v] (k)}
+      {#each [["Graphics card", i.gpu], ["Driver", i.driver_date ? `${i.driver} · ${i.driver_date}` : i.driver], ["Processor", i.cpu], ["Windows", i.os], ["AVX2", i.avx2 ? "Yes" : "No"]] as [k, v] (k)}
         <div class="flex justify-between gap-4 border-b border-line py-2.5"><span class="text-muted">{k}</span><span class="truncate text-right selectable">{v}</span></div>
       {/each}
     </section>

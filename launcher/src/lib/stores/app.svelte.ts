@@ -7,8 +7,9 @@ import { toasts } from "./toast.svelte";
 import { jobs } from "./jobs.svelte";
 import { changes } from "./changes.svelte";
 import type { BuildUpdate, Install, LauncherUpdate, ReleaseNote, Session, Status } from "$lib/types";
+import { themeOf } from "$lib/services/themes";
 
-export type Route = "library" | "build" | "builds" | "mods" | "sessions" | "saves" | "console" | "system" | "portwatch" | "settings" | "about" | "crash" | "disk";
+export type Route = "library" | "build" | "builds" | "mods" | "sessions" | "saves" | "console" | "system" | "portwatch" | "settings" | "themes" | "about" | "crash" | "disk";
 
 class AppStore {
   ready = $state(false);
@@ -70,6 +71,10 @@ class AppStore {
 
   apply(s: Status) {
     this.status = s;
+    const theme = themeOf(s.config.theme);
+    document.documentElement.dataset.theme = theme.id;
+    document.documentElement.dataset.layout = theme.layout;
+    document.documentElement.dataset.scheme = theme.scheme;
     document.documentElement.dataset.accent = s.config.accent;
     document.documentElement.classList.toggle("playing", !!s.running);
     document.documentElement.classList.toggle("mica", s.mica);
@@ -161,6 +166,7 @@ class AppStore {
       this.route = "settings";
       return;
     }
+    if (this.status?.config.selected !== id) await this.select(id);
     this.starting = id;
     const s = await this.run(() => api.play(id, noMods));
     if (s && noMods) toasts.show("Started without mods. They are back on when the game closes.", "ok");
@@ -186,6 +192,14 @@ class AppStore {
     try {
       const list = await api.buildUpdates(force);
       this.updates = Object.fromEntries(list.map((u) => [u.id, u]));
+      for (const u of list) {
+        if (!u.available) continue;
+        const told = `build-update-told:${u.id}:${u.latest}`;
+        if (localStorage.getItem(told)) continue;
+        localStorage.setItem(told, "1");
+        const name = this.installs.find((i) => i.id === u.id)?.name ?? u.id;
+        toasts.show(`${name} ${u.latest} is out.`);
+      }
     } catch {
       // Offline: no update marks, nothing else changes.
     }

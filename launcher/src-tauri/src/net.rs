@@ -1,8 +1,8 @@
-//! Reading the web: PortWatch's public stats and GitHub's public release and
-//! repository pages. Everything goes through Windows' own `curl.exe`, and every
-//! answer is kept in the launcher's cache folder, so a page that is opened again
-//! asks nothing (GitHub allows 60 questions an hour without an account).
-//! Nothing about this PC is sent.
+//! Reading the web: PortWatch's public stats, GitHub's public release and
+//! repository pages, and LarpCity's own forge (git.larpcity.xyz) now that its
+//! GitHub account is no longer updated. Everything goes through Windows' own
+//! `curl.exe`, and every answer is kept in the launcher's cache folder, so a
+//! page that is opened again asks nothing. Nothing about this PC is sent.
 
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -31,8 +31,13 @@ pub fn curl() -> Command {
 
 /// GET a page: (HTTP status, body). Status 0 means no answer at all.
 pub fn get(url: &str, accept: Option<&str>) -> Result<(u16, Vec<u8>), String> {
+    get_for(url, accept, 25)
+}
+
+fn get_for(url: &str, accept: Option<&str>, seconds: u64) -> Result<(u16, Vec<u8>), String> {
     let mut cmd = curl();
-    cmd.args(["-s", "-L", "--max-time", "25", "-H", USER_AGENT, "-w", "\n%{http_code}"]);
+    let limit = seconds.to_string();
+    cmd.args(["-s", "-L", "--max-time", &limit, "-H", USER_AGENT, "-w", "\n%{http_code}"]);
     if let Some(accept) = accept {
         cmd.args(["-H", &format!("Accept: {accept}")]);
     }
@@ -163,8 +168,115 @@ fn trim_release(r: &Value) -> Value {
     })
 }
 
+/// LarpCity's forge. The GitHub account that used to publish these builds is
+/// suspended, so releases and source for `larpcity/…` are read from here.
+pub const LARPCITY: &str = "https://git.larpcity.xyz";
+
+/// The forge that publishes this repository, when it is not GitHub.
+pub fn forge_of(repo: &str) -> Option<&'static str> {
+    (repo.to_ascii_lowercase().starts_with("larpcity/") && valid_repo(repo)).then_some(LARPCITY)
+}
+
+/// Where a release file for this repository is allowed to come from.
+pub fn release_prefix(repo: &str) -> String {
+    match forge_of(repo) {
+        Some(host) => format!("{host}/{repo}/releases/download/"),
+        None => format!("https://github.com/{repo}/releases/download/"),
+    }
+}
+
+/// The zip of one branch.
+pub fn source_zip(repo: &str, branch: &str) -> String {
+    match forge_of(repo) {
+        Some(host) => format!("{host}/{repo}/archive/{branch}.zip"),
+        None => format!("https://codeload.github.com/{repo}/zip/refs/heads/{branch}"),
+    }
+}
+
+/// `sha256` of `name` in a SHA256SUMS.txt (`hash  file` or `hash *file`).
+fn sum_of(text: &str, name: &str) -> Option<String> {
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((hash, file)) = line.split_once(|c: char| c.is_whitespace()) else { continue };
+        let file = file.trim().trim_start_matches('*');
+        let file = file.rsplit(['/', '\\']).next().unwrap_or(file);
+        if file.eq_ignore_ascii_case(name) && hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+/// One LarpCity repository, in the same shape as `github`.
+fn forgejo(repo: &str, force: bool) -> Value {
+    let host = LARPCITY;
+    let name = format!("forge3-{}.json", repo.replace('/', "__"));
+    let repo = repo.to_owned();
+    let got = cached(&name, GITHUB_AGE, force, move || {
+        let (code, body) = get(&format!("{host}/api/v1/repos/{repo}"), None)?;
+        let info: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        if code != 200 {
+            return Ok(json!({ "status": code, "message": info.get("message") }));
+        }
+        // Two pages of the newest tags, tests included. The notes are long, so this waits
+        // longer than a normal page. A cut-off answer is an error, not an empty list: an
+        // empty list was being saved and the sheet then said the build had no releases.
+        // Checksums are read when a file is installed.
+        let mut releases = Vec::new();
+        for page in 1..=2 {
+            let Ok((rcode, rbody)) = get_for(&format!("{host}/api/v1/repos/{repo}/releases?limit=20&page={page}"), None, 90) else {
+                if page == 1 {
+                    return Err(format!("{host} did not answer"));
+                }
+                break;
+            };
+            if rcode != 200 {
+                if page == 1 {
+                    return Err(format!("{host} answered {rcode}"));
+                }
+                break;
+            }
+            let parsed: Value = serde_json::from_slice(&rbody).map_err(|_| format!("{host} sent a release list that was cut off"))?;
+            let Some(list) = parsed.as_array() else {
+                return Err(format!("{host} did not send a release list"));
+            };
+            let batch: Vec<Value> = list.iter().filter(|r| r.get("draft").and_then(|d| d.as_bool()) != Some(true)).map(trim_release).collect();
+            let full = batch.len() == 20;
+            releases.extend(batch);
+            if !full {
+                break;
+            }
+        }
+        if releases.is_empty() {
+            return Err(format!("{host} sent no releases"));
+        }
+        Ok(json!({
+            "status": 200,
+            "repo": {
+                "branch": info.get("default_branch"),
+                "pushed": info.get("updated_at"),
+                "stars": info.get("stars_count"),
+                "archived": info.get("archived"),
+                "license": info.get("license").and_then(|l| l.as_str().map(Value::from).or_else(|| l.get("spdx_id").cloned())),
+                "description": info.get("description"),
+                "url": info.get("html_url"),
+            },
+            "releases": releases,
+        }))
+    });
+    json!({ "data": got.value, "age": got.age, "error": got.error })
+}
+
+/// GitHub, or LarpCity's forge when that is where the repository lives now.
+pub fn project(repo: &str, force: bool) -> Value {
+    if forge_of(repo).is_some() { forgejo(repo, force) } else { github(repo, force) }
+}
+
 pub fn github(repo: &str, force: bool) -> Value {
-    let name = format!("gh-{}.json", repo.replace('/', "__"));
+    let name = format!("gh2-{}.json", repo.replace('/', "__"));
     let repo = repo.to_owned();
     let got = cached(&name, GITHUB_AGE, force, move || {
         let (code, body) = get(&format!("https://api.github.com/repos/{repo}"), Some("application/vnd.github+json"))?;
@@ -177,19 +289,15 @@ pub fn github(repo: &str, force: bool) -> Value {
             return Ok(json!({ "status": code, "message": info.get("message") }));
         }
         let (rcode, rbody) =
-            get(&format!("https://api.github.com/repos/{repo}/releases?per_page=8"), Some("application/vnd.github+json"))?;
-        let releases: Vec<Value> = if rcode == 200 {
-            serde_json::from_slice::<Value>(&rbody)
-                .ok()
-                .and_then(|v| v.as_array().cloned())
-                .unwrap_or_default()
-                .iter()
-                .filter(|r| r.get("draft").and_then(|d| d.as_bool()) != Some(true))
-                .map(trim_release)
-                .collect()
-        } else {
-            Vec::new()
+            get_for(&format!("https://api.github.com/repos/{repo}/releases?per_page=20"), Some("application/vnd.github+json"), 60)?;
+        if rcode != 200 {
+            return Err(format!("GitHub answered {rcode} for the release list"));
+        }
+        let parsed: Value = serde_json::from_slice(&rbody).map_err(|_| "GitHub sent a release list that was cut off".to_string())?;
+        let Some(list) = parsed.as_array() else {
+            return Err("GitHub did not send a release list".into());
         };
+        let releases: Vec<Value> = list.iter().filter(|r| r.get("draft").and_then(|d| d.as_bool()) != Some(true)).map(trim_release).collect();
         Ok(json!({
             "status": 200,
             "repo": {
@@ -213,11 +321,20 @@ pub async fn github_info(repo: String, force: Option<bool>) -> Result<Value, Str
         return Err("not a GitHub repository name".into());
     }
     let force = force.unwrap_or(false);
-    tauri::async_runtime::spawn_blocking(move || github(&repo, force)).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || project(&repo, force)).await.map_err(|e| e.to_string())
 }
 
 /// The newest commit on a branch, as its full hash.
 pub fn branch_commit(repo: &str, branch: &str) -> Option<String> {
+    if !valid_repo(repo) || !valid_ref(branch) {
+        return None;
+    }
+    if forge_of(repo).is_some() {
+        let (code, body) = get(&format!("{LARPCITY}/api/v1/repos/{repo}/commits?sha={branch}&limit=1"), None).ok()?;
+        let list: Value = serde_json::from_slice(&body).ok()?;
+        let sha = list.as_array()?.first()?.get("sha")?.as_str()?.to_owned();
+        return (code == 200 && sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha);
+    }
     let (code, body) = get(&format!("https://api.github.com/repos/{repo}/commits/{branch}"), Some("application/vnd.github.sha")).ok()?;
     let sha = String::from_utf8(body).ok()?.trim().to_owned();
     (code == 200 && sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
@@ -312,6 +429,23 @@ pub fn releases_in(answer: &Value) -> Vec<Release> {
         .unwrap_or_default()
 }
 
+/// The sha256 a forge release lists for `asset`, from the checksum file beside it.
+/// None when the release publishes no list, or this file is not on it.
+pub fn release_sum(url: &str, asset: &str) -> Option<String> {
+    let base = url.rsplit_once('/')?.0;
+    if !base.to_ascii_lowercase().contains("/releases/download/") {
+        return None;
+    }
+    let mut text = String::new();
+    for name in ["SHA256SUMS.txt", "sha256.txt", "sha256-amd.txt"] {
+        if let Ok(part) = text_of(&format!("{base}/{name}")) {
+            text.push_str(&part);
+            text.push('\n');
+        }
+    }
+    sum_of(&text, asset)
+}
+
 /// Fetches a small text file (a checksum list).
 pub fn text_of(url: &str) -> Result<String, String> {
     let (code, body) = get(url, None)?;
@@ -329,4 +463,29 @@ pub fn branch_commit_cached(repo: &str, branch: &str, force: bool) -> Option<Str
         branch_commit(&repo, &branch).map(Value::String).ok_or_else(|| "no answer".to_owned())
     });
     got.value.as_str().map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn larpcity_is_the_forge() {
+        assert_eq!(forge_of("larpcity/larp"), Some(LARPCITY));
+        assert_eq!(forge_of("LarpCity/LarpCity-Neo"), Some(LARPCITY));
+        assert_eq!(forge_of("Okaf6/TZ-VI-Launcher"), None);
+        assert_eq!(release_prefix("larpcity/larp"), "https://git.larpcity.xyz/larpcity/larp/releases/download/");
+        assert_eq!(source_zip("larpcity/larpcity-neo", "main"), "https://git.larpcity.xyz/larpcity/larpcity-neo/archive/main.zip");
+        assert_eq!(source_zip("iceboerg00/larp-amd", "main"), "https://codeload.github.com/iceboerg00/larp-amd/zip/refs/heads/main");
+    }
+
+    #[test]
+    fn sums_line() {
+        let text = "abc\n0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  larp-FULL.zip\n";
+        assert_eq!(
+            sum_of(text, "larp-FULL.zip").as_deref(),
+            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+        );
+        assert!(sum_of(text, "other.zip").is_none());
+    }
 }

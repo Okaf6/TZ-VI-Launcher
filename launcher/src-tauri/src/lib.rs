@@ -4,6 +4,7 @@
 //! its source with cargo, and starts it on the game folder the user picked.
 //! Everything it keeps is under `%LOCALAPPDATA%\tzvi-launcher`.
 
+mod cli_help;
 mod images;
 mod install;
 mod controls;
@@ -14,6 +15,7 @@ mod mods;
 mod net;
 mod notes;
 mod options;
+mod overlay;
 mod play;
 mod profiles;
 mod fps;
@@ -84,8 +86,18 @@ pub fn run() {
         // The window starts hidden and shows once the page has painted, so it never flashes
         // white or see-through.
         .on_page_load(|webview, payload| {
-            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+            // The overlay stays hidden until it is sitting on the game. Showing every window
+            // here also kept a window alive after the launcher was closed.
+            if webview.label() == "main" && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 let _ = webview.window().show();
+            }
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { .. } = event {
+                    use tauri::Manager;
+                    overlay::shutdown(window.app_handle());
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -99,6 +111,8 @@ pub fn run() {
             install::jobs_running,
             install::cancel_job,
             install::set_launch,
+            cli_help::cli_options,
+            cli_help::set_cli_option,
             install::rescan,
             install::uninstall,
             play::launcher_status,
@@ -121,6 +135,7 @@ pub fn run() {
             images::build_image,
             saves::saves_list,
             saves::save_apply,
+            saves::save_use_slot,
             saves::save_keep,
             saves::save_forget,
             saves::choose_save_dir,
@@ -148,6 +163,9 @@ pub fn run() {
             sessions::sessions,
             sessions::clear_sessions,
             sessions::delete_session,
+            sessions::set_session_note,
+            play::live_play,
+            overlay::overlay_sample,
             disk::disk_usage,
             disk::disk_clean,
             updates::build_updates,

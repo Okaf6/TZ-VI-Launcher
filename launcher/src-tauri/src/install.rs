@@ -65,6 +65,9 @@ pub struct Install {
     /// Whether the build ships `bin\launch.ps1`. Worked out on load, never read from the file.
     #[serde(default, skip_deserializing)]
     pub has_script: bool,
+    /// The starter accepts `-Intro`. Worked out on load.
+    #[serde(default, skip_deserializing)]
+    pub has_intro: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -82,10 +85,35 @@ pub struct BuildPrefs {
 
 impl Install {
     /// The build's own launch script, which reads its `options.ini`.
+    /// A release zip sometimes keeps one wrapper folder (`LarpNeo\`, `Larp\`) beside a readme,
+    /// so the script is `app\<folder>\bin\launch.ps1` rather than `app\bin\launch.ps1`.
     pub fn launch_script(&self) -> Option<PathBuf> {
-        let p = build_dir(&self.id).join("app").join("bin").join("launch.ps1");
-        p.exists().then_some(p)
+        let app = build_dir(&self.id).join("app");
+        let top = app.join("bin").join("launch.ps1");
+        if top.is_file() {
+            return Some(top);
+        }
+        let Ok(rd) = std::fs::read_dir(&app) else { return None };
+        for entry in rd.flatten() {
+            let p = entry.path().join("bin").join("launch.ps1");
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+        None
     }
+}
+
+/// `data\` beside the package: `app\data`, or `<wrapper>\data` when the zip kept one folder.
+pub(crate) fn data_dir(id: &str) -> PathBuf {
+    load(id).map(|i| package_dir(&i).join("data")).unwrap_or_else(|| build_dir(id).join("app").join("data"))
+}
+
+/// The folder the launch script treats as the package: `game-dir.txt`, `options.ini`, `cache`,
+/// `data` and `logs` sit beside `bin\`, which is `app\` or one wrapper folder under it.
+pub(crate) fn package_dir(install: &Install) -> PathBuf {
+    let app = build_dir(&install.id).join("app");
+    install.launch_script().and_then(|script| script.parent().and_then(|bin| bin.parent().map(|p| p.to_path_buf()))).unwrap_or(app)
 }
 
 pub fn builds_dir() -> PathBuf {
@@ -103,10 +131,14 @@ pub fn valid_id(id: &str) -> bool {
 pub fn load(id: &str) -> Option<Install> {
     let text = std::fs::read(build_dir(id).join("install.json")).ok()?;
     let mut install: Install = serde_json::from_slice(&text).ok()?;
+    let had_script = install.has_script;
     install.has_script = install.launch_script().is_some();
-    // Installs from before the launch choice existed.
-    if install.launch.is_empty() {
-        install.launch = if install.launch_script().is_some() { "script" } else { "exe" }.into();
+    install.has_intro = install.launch_script().is_some_and(|p| std::fs::read_to_string(p).unwrap_or_default().contains("-Intro"));
+    // Empty means an install from before the launch choice. `exe` with no script on record
+    // means the script was in a wrapper folder this launcher did not look in yet (LarpCity Neo).
+    if install.launch.is_empty() || (install.launch == "exe" && !had_script && install.has_script) {
+        install.launch = if install.has_script { "script" } else { "exe" }.into();
+        let _ = save(&install);
     }
     Some(install)
 }
@@ -321,13 +353,21 @@ pub(crate) fn unpack(r: &Reporter, archive: &Path, into: &Path) -> Result<(), St
     Ok(())
 }
 
-/// Archives often hold one folder (`Larp\`, `repo-main\`): that folder is the content.
+/// Archives often hold one folder (`Larp\`, `LarpNeo\`, `repo-main\`): that folder is the
+/// content. A readme beside the folder does not keep it wrapped, when that folder is the
+/// package (`bin\launch.ps1` or `bin\larp.exe`).
 pub(crate) fn content_root(dir: &Path) -> PathBuf {
     let mut dir = dir.to_path_buf();
     for _ in 0..3 {
+        if dir.join("bin").join("launch.ps1").is_file() || dir.join("bin").join("larp.exe").is_file() {
+            break;
+        }
         let entries: Vec<_> = std::fs::read_dir(&dir).map(|d| d.flatten().collect()).unwrap_or_default();
-        if entries.len() == 1 && entries[0].file_type().is_ok_and(|t| t.is_dir()) {
-            dir = entries[0].path();
+        let dirs: Vec<_> = entries.iter().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).collect();
+        let package = dirs.len() == 1
+            && (dirs[0].path().join("bin").join("launch.ps1").is_file() || dirs[0].path().join("bin").join("larp.exe").is_file());
+        if entries.len() == 1 && dirs.len() == 1 || package {
+            dir = dirs[0].path();
         } else {
             break;
         }
@@ -356,7 +396,7 @@ pub(crate) fn now() -> u64 {
 }
 
 /// Programs and start scripts in `app\` (two levels deep), with the one to start picked.
-pub(crate) fn survey(install: &mut Install) {
+pub(crate) fn survey(mut install: &mut Install) {
     let app = build_dir(&install.id).join("app");
     let mut exes = Vec::new();
     let mut scripts = Vec::new();
@@ -403,15 +443,18 @@ pub(crate) fn survey(install: &mut Install) {
     install.exes = exes;
     install.scripts = scripts;
     // A build with its own launch script is started through it, so its options.ini and
-    // switches apply; the choice stays once made.
+    // switches apply. A choice the player already made stays. `exe` from before the script
+    // was found (it lived in a wrapper folder) becomes the script.
     restore_saves(&install.id);
+    let had_script = install.has_script;
     install.has_script = install.launch_script().is_some();
-    if install.launch != "script" && install.launch != "exe" {
-        install.launch = if install.launch_script().is_some() { "script" } else { "exe" }.into();
+    if install.launch.is_empty() || (install.launch == "exe" && !had_script && install.has_script) {
+        install.launch = if install.has_script { "script" } else { "exe" }.into();
     }
-    if install.launch == "script" && install.launch_script().is_none() {
+    if install.launch == "script" && !install.has_script {
         install.launch = "exe".into();
     }
+    crate::cli_help::align(&mut install);
 }
 
 // ---------------------------------------------------------------------------
@@ -440,10 +483,10 @@ pub fn install_release(app: AppHandle, jobs: tauri::State<Jobs>, file: ReleaseFi
     if net::flagged(&file.repo) {
         return Err("PortWatch flags this repository, so the launcher will not install it".into());
     }
-    // Only files from the build's own GitHub releases.
-    let prefix = format!("https://github.com/{}/releases/download/", file.repo);
+    // Only files from this build's own releases (GitHub, or LarpCity's forge).
+    let prefix = net::release_prefix(&file.repo);
     if !file.url.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase()) || file.asset.contains(['/', '\\']) || file.asset.contains("..") {
-        return Err("that file is not from the build's GitHub releases".into());
+        return Err("that file is not from this build's own releases".into());
     }
     let lower = file.asset.to_ascii_lowercase();
     if ![".zip", ".7z", ".exe", ".tar.gz", ".tgz"].iter().any(|e| lower.ends_with(e)) {
@@ -454,10 +497,15 @@ pub fn install_release(app: AppHandle, jobs: tauri::State<Jobs>, file: ReleaseFi
         let archive = dir.join("download").join(&file.asset);
         download(r, &file.url, &archive, file.size, &format!("Downloading {}", file.asset))?;
         let sha = sha256_file(r, &archive)?;
-        let want = file.digest.trim_start_matches("sha256:").to_ascii_lowercase();
+        let listed = if file.digest.trim().is_empty() && net::forge_of(&file.repo).is_some() {
+            net::release_sum(&file.url, &file.asset).unwrap_or_default()
+        } else {
+            file.digest.clone()
+        };
+        let want = listed.trim_start_matches("sha256:").to_ascii_lowercase();
         if !want.is_empty() && want != sha {
             let _ = std::fs::remove_file(&archive);
-            return Err(format!("The file's sha256 is {sha}, GitHub lists {want}. Not installed."));
+            return Err(format!("The file's sha256 is {sha}, the release lists {want}. Not installed."));
         }
         let app_dir = dir.join("app");
         if lower.ends_with(".exe") {
@@ -652,6 +700,9 @@ pub fn build_source(app: AppHandle, jobs: tauri::State<Jobs>, id: String, name: 
     if net::flagged(&repo) {
         return Err("PortWatch flags this repository, so the launcher will not build it".into());
     }
+    if repo.eq_ignore_ascii_case("larpcity/larpcity-neo") {
+        return Err("LarpCity Neo is not built with cargo. Install a release zip; it starts through its own bin\\launch.ps1.".into());
+    }
     let cargo = cargo_path().ok_or("Rust is not installed. Download it from https://rustup.rs/ and run the installer, then try again.")?;
     if !msvc_found() {
         return Err("The C++ build tools are missing (Rust needs their linker). Download Build Tools for Visual Studio from https://visualstudio.microsoft.com/visual-cpp-build-tools/ and install \"Desktop development with C++\", then try again.".into());
@@ -659,10 +710,10 @@ pub fn build_source(app: AppHandle, jobs: tauri::State<Jobs>, id: String, name: 
     start_job(&app, &jobs, &id.clone(), move |r| {
         let dir = build_dir(&id);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        r.send("download", "Asking GitHub for the newest commit", 0, 0);
+        r.send("download", "Asking for the newest commit", 0, 0);
         let commit = net::branch_commit(&repo, &branch).unwrap_or_default();
         let zip = dir.join("download").join("source.zip");
-        let url = format!("https://codeload.github.com/{repo}/zip/refs/heads/{branch}");
+        let url = net::source_zip(&repo, &branch);
         download(r, &url, &zip, 0, &format!("Downloading the source of {repo} ({branch})"))?;
         let staging = dir.join("staging");
         unpack(r, &zip, &staging)?;
@@ -801,9 +852,9 @@ fn saves_dir() -> PathBuf {
     crate::root().join("saves")
 }
 
-/// Moves the build's `app\data` (saves and settings for larp builds) out before it is deleted.
+/// Moves the build's `data` (saves and settings) out before it is deleted.
 fn keep_saves(id: &str) -> Result<(), String> {
-    let data = build_dir(id).join("app").join("data");
+    let data = data_dir(id);
     let has_any = std::fs::read_dir(&data).map(|mut d| d.next().is_some()).unwrap_or(false);
     if !has_any {
         return Ok(());
@@ -815,7 +866,7 @@ fn keep_saves(id: &str) -> Result<(), String> {
 
 /// Puts the newest kept saves of this build back, if the build has none of its own.
 fn restore_saves(id: &str) {
-    let data = build_dir(id).join("app").join("data");
+    let data = data_dir(id);
     if data.exists() {
         return;
     }

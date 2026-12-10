@@ -3,7 +3,7 @@
   // Everything is matched here, on the PC: nothing is sent anywhere.
   import { Dialog } from "bits-ui";
   import {
-    Search, CornerDownLeft, Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, Save, Radar, Info, LifeBuoy, HardDrive, Boxes, PowerOff, Sparkles, SlidersHorizontal, Keyboard, FolderOpen, Gamepad2,
+    Search, CornerDownLeft, Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, Save, Radar, Info, LifeBuoy, HardDrive, Boxes, PowerOff, Sparkles, SlidersHorizontal, Keyboard, FolderOpen, Gamepad2, Palette,
   } from "@lucide/svelte";
   import type { Component } from "svelte";
   import { api } from "$lib/api/commands";
@@ -40,6 +40,7 @@
     { route: "portwatch", title: "PortWatch", icon: Radar, words: "scores testers reports" },
     { route: "disk", title: "Disk usage", icon: HardDrive, words: "space storage size clean cache free" },
     { route: "settings", title: "Settings", icon: Settings, words: "options preferences" },
+    { route: "themes", title: "Themes", icon: Palette, words: "theme colour color look layout night paper harbor" },
     { route: "about", title: "About", icon: Info, words: "version credits" },
   ];
 
@@ -47,7 +48,8 @@
     { key: "settings-game", title: "Game folder", words: "game files path pick console picture series s x controls" },
     { key: "settings-setups", title: "Setups", words: "save load share setup" },
     { key: "settings-source", title: "Building from source", words: "rust cargo c++ build tools visual studio" },
-    { key: "settings-launcher", title: "Launcher settings", words: "minimize while playing accent colour color data folder version updates" },
+    { key: "settings-launcher", title: "Launcher settings", words: "minimize while playing overlay fps ram vram data folder version updates" },
+    { key: "settings-overlay", title: "In-game overlay", words: "fps frame time ram vram cpu overlay" },
   ];
 
   const items = $derived.by((): Item[] => {

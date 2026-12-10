@@ -15,7 +15,7 @@ Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11
     $mem = $_.'HardwareInformation.qwMemorySize'
     if (-not $mem) { $mem = $_.'HardwareInformation.MemorySize' }
     if ($mem -is [byte[]]) { $mem = [BitConverter]::ToUInt32($mem, 0) }
-    if ($_.DriverDesc) { $cards += [pscustomobject]@{ name = $_.DriverDesc; vram = [double]$mem; driver = $_.DriverVersion } }
+    if ($_.DriverDesc) { $cards += [pscustomobject]@{ name = $_.DriverDesc; vram = [double]$mem; driver = $_.DriverVersion; date = [string]$_.DriverDate } }
   }
 $cs = Get-CimInstance Win32_ComputerSystem
 $os = Get-CimInstance Win32_OperatingSystem
@@ -46,6 +46,8 @@ pub struct System {
     gpu: String,
     vram_gb: f64,
     driver: String,
+    /// The date Windows reports for that driver, or "" when it has none.
+    driver_date: String,
     ram_gb: f64,
     commit_gb: f64,
     cpu: String,
@@ -55,6 +57,23 @@ pub struct System {
     avx2: bool,
     checks: Vec<Check>,
     verdict: String,
+}
+
+/// `6-12-2025` or `12-5-2024`, the way the driver key stores DriverDate, as "12 Jun 2025".
+fn driver_date_of(raw: &str) -> String {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<&str> = raw.split('-').collect();
+    let (Ok(month), Ok(day), Ok(year)) = (parts.first().unwrap_or(&"").parse::<u32>(), parts.get(1).unwrap_or(&"").parse::<u32>(), parts.get(2).unwrap_or(&"").parse::<u32>()) else {
+        return raw.to_owned();
+    };
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || !(1990..=2100).contains(&year) {
+        return raw.to_owned();
+    }
+    format!("{day} {} {year}", MONTHS[(month - 1) as usize])
 }
 
 /// NVIDIA's driver number from Windows' (32.0.15.6614 is 566.14).
@@ -71,6 +90,23 @@ fn nvidia_driver(windows: &str) -> String {
 pub(crate) fn card() -> (f64, bool) {
     let sys = ask();
     (sys.vram_gb, sys.gpu.to_ascii_lowercase().contains("nvidia"))
+}
+
+/// `nvidia`, `amd`, `arc`, `intel`, or empty when the card is unknown.
+pub(crate) fn gpu_vendor() -> String {
+    let g = ask().gpu.to_ascii_lowercase();
+    if g.contains("nvidia") {
+        "nvidia"
+    } else if g.contains("arc") {
+        "arc"
+    } else if g.contains("radeon") || g.contains("amd") {
+        "amd"
+    } else if g.contains("intel") {
+        "intel"
+    } else {
+        ""
+    }
+    .into()
 }
 
 fn check(level: &str, title: &str, value: String, note: &str) -> Check {
@@ -104,11 +140,13 @@ fn ask() -> System {
     let raw_driver = card.and_then(|c| c.get("driver")).and_then(|x| x.as_str()).unwrap_or("");
     let nvidia = gpu.to_ascii_lowercase().contains("nvidia");
     let driver = if nvidia { nvidia_driver(raw_driver) } else { raw_driver.to_owned() };
+    let driver_date = driver_date_of(card.and_then(|c| c.get("date")).and_then(|x| x.as_str()).unwrap_or(""));
 
     let mut sys = System {
         gpu: gpu.clone(),
         vram_gb,
         driver,
+        driver_date,
         ram_gb: v.get("ram").and_then(|x| x.as_f64()).unwrap_or(0.0) / GB,
         commit_gb: v.get("commit").and_then(|x| x.as_f64()).unwrap_or(0.0) / GB,
         cpu: v.get("cpu").and_then(|x| x.as_str()).unwrap_or("Unknown").trim().to_owned(),

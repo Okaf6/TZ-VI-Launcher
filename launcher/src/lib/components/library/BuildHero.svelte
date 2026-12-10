@@ -1,13 +1,16 @@
 <script lang="ts">
   import { DropdownMenu } from "bits-ui";
-  import { Play, Square, MoreHorizontal, FolderOpen, FileText, Gauge, Trash2, ArrowUpCircle, Info, ChevronLeft, ExternalLink, Code, Puzzle, ScrollText, LifeBuoy } from "@lucide/svelte";
+  import { Play, Square, MoreHorizontal, FolderOpen, FileText, Gauge, Trash2, ArrowUpCircle, Info, ExternalLink, Code, Puzzle, ScrollText, LifeBuoy, Zap } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
   import { toasts } from "$lib/stores/toast.svelte";
   import { duration, nowSeconds } from "$lib/services/format";
   import { isLarp, shaderHeapMb } from "$lib/services/builds";
+  import { repoPage } from "$lib/services/portwatch";
   import { system } from "$lib/stores/system.svelte";
-  import type { ConsoleKind, Install } from "$lib/types";
+  import { jobs } from "$lib/stores/jobs.svelte";
+  import { changes } from "$lib/stores/changes.svelte";
+  import type { ConsoleKind, Install, ShaderStatus } from "$lib/types";
   import Button from "$lib/components/ui/Button.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Segmented from "$lib/components/ui/Segmented.svelte";
@@ -22,6 +25,37 @@
 
   let confirmRemove = $state(false);
   let now = $state(nowSeconds());
+  let shaders = $state<ShaderStatus | null>(null);
+  let thenPlay = $state(false);
+
+  $effect(() => {
+    void inst.id;
+    void changes.shaders;
+    let on = true;
+    void api.shaderStatus(inst.id).then((s) => {
+      if (on) shaders = s;
+    }).catch(() => undefined);
+    return () => {
+      on = false;
+    };
+  });
+
+  $effect(() => {
+    if (!thenPlay) return;
+    const id = inst.id;
+    return jobs.onFinish((e) => {
+      if (e.id !== `shaders-${id}`) return;
+      thenPlay = false;
+      if (e.ok) void app.play(id);
+    });
+  });
+
+  async function prepareThenPlay() {
+    const id = await app.run(() => api.shaderPrepare(inst.id));
+    if (!id) return;
+    thenPlay = true;
+    jobs.begin(id, "Preparing shaders, then starting");
+  }
 
   const running = $derived(app.running === inst.id);
   const otherRunning = $derived(!!app.running && app.running !== inst.id);
@@ -56,7 +90,7 @@
   const item = "flex h-8 cursor-default items-center gap-2.5 rounded-md px-2.5 text-[13px] outline-none transition-colors data-highlighted:bg-accent/18 data-disabled:opacity-40";
 </script>
 
-<section class="relative h-60 shrink-0 overflow-hidden">
+<section class="relative h-44 shrink-0 overflow-hidden">
   <!-- The art fades out at the bottom into the stage, so the page runs on under it. -->
   <div class="absolute inset-0 [mask-image:linear-gradient(to_bottom,black_55%,transparent)]">
     <Cover name={inst.name} {art} title tile={false} onShape={(w) => (square = !w)} class="ken-burns absolute inset-0" />
@@ -65,13 +99,9 @@
   <div class="absolute inset-x-0 bottom-0 h-28 bg-linear-to-t from-[var(--stage)] to-transparent"></div>
   <span class="shine-once"></span>
 
-  <button type="button" onclick={() => app.open("library")} class="press group absolute top-4 left-6 flex items-center gap-1 rounded-md border border-white/12 bg-black/50 py-1 pr-3 pl-2 text-[10.5px] font-bold tracking-[0.1em] text-white/80 uppercase backdrop-blur-md transition-colors hover:bg-black/45 hover:text-white">
-    <ChevronLeft class="size-3.5 transition-transform duration-300 group-hover:-translate-x-0.5" />Play
-  </button>
-
-  <div class="relative flex h-full items-end gap-5 px-8 pb-5">
+  <div class="relative flex h-full items-end gap-5 px-8 pb-4">
     {#if square && artSrc}
-      <div class="relative size-[92px] shrink-0 animate-[rise_600ms_var(--ease-out)_both] overflow-hidden rounded-2xl shadow-[0_18px_40px_-14px_rgb(0_0_0/0.9)] ring-1 ring-white/20">
+      <div class="relative size-16 shrink-0 animate-[rise_600ms_var(--ease-out)_both] overflow-hidden rounded-xl shadow-[0_18px_40px_-14px_rgb(0_0_0/0.9)] ring-1 ring-white/20">
         <img src={artSrc} alt="" class="size-full object-cover" />
         <div class="absolute inset-0 bg-linear-to-tr from-black/20 via-transparent to-white/12"></div>
       </div>
@@ -86,10 +116,10 @@
         {/if}
         {#if inst.kind === "source"}<Badge><Code class="size-3" />Built from source</Badge>{/if}
       </div>
-      <h1 class="mt-2 truncate font-display text-[54px] leading-[0.9] font-bold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgb(0_0_0/0.6)]">{inst.name}</h1>
+      <h1 class="mt-1 truncate font-display text-[42px] leading-[0.9] font-bold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgb(0_0_0/0.6)]">{inst.name}</h1>
       <p class="mt-2 flex items-center gap-2 text-sm text-white/70">
         <span>{inst.version}</span><span class="text-white/30">·</span>
-        <button type="button" class="flex items-center gap-1 hover:text-white" onclick={() => void app.run(() => api.openUrl(`https://github.com/${inst.repo}`))}>
+        <button type="button" class="flex items-center gap-1 hover:text-white" onclick={() => void app.run(() => api.openUrl(repoPage(inst.repo)))}>
           {inst.repo}<ExternalLink class="size-3" />
         </button>
       </p>
@@ -134,6 +164,9 @@
             {#if larp || inst.mods.length}
               <DropdownMenu.Item class={item} disabled={running || otherRunning} onSelect={() => void app.play(inst.id, true)}><Puzzle class="size-4 text-muted" />Play without mods</DropdownMenu.Item>
               <DropdownMenu.Separator class="my-1 h-px bg-line" />
+            {/if}
+            {#if shaders?.kind === "preload" && !shaders.prepared}
+              <DropdownMenu.Item class={item} disabled={running || otherRunning || thenPlay} onSelect={() => void prepareThenPlay()}><Zap class="size-4 text-muted" />Prepare shaders, then start</DropdownMenu.Item>
             {/if}
             <DropdownMenu.Item class={item} onSelect={() => void app.run(() => api.openBuild(inst.id, "app"))}><FolderOpen class="size-4 text-muted" />Open the build's folder</DropdownMenu.Item>
             <DropdownMenu.Item class={item} onSelect={() => void app.run(() => api.openBuild(inst.id, "logs"))}><FileText class="size-4 text-muted" />Open its logs</DropdownMenu.Item>

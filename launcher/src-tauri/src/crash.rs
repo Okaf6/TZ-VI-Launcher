@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::install::{self, build_dir};
+use crate::install;
 
 #[derive(Serialize)]
 pub struct CrashEntry {
@@ -101,7 +101,7 @@ pub async fn crash_report(id: String) -> Result<Vec<CrashEntry>, String> {
         return Err("not a build".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let data = build_dir(&id).join("app").join("data").join("7952987A");
+        let data = install::data_dir(&id).join("7952987A");
         let mut out = Vec::new();
         larp_entries(&data.join("crashes.log"), &mut out);
         game_entries(&data.join("temp"), &mut out);
