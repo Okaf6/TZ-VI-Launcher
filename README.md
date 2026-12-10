@@ -1,50 +1,33 @@
-<p align="center"><img src="docs/tzvi-logo-purple.png" alt="TZ-VI" width="260"></p>
+<p align="center"><img src="docs/screens/Play.png" alt="The Play page: the build you last played, with Play" width="100%"></p>
 
-# TZ-VI Launcher
+<p align="center"><img src="docs/tzvi-logo-purple.png" alt="TZ-VI" width="84"></p>
 
-**One window for the PC builds of the Xbox Series game.** It lists the community builds from
-[PortWatch](https://portwatch-vi.xyz/#top) with their measured stats. It installs a build from
-its GitHub release, or builds it from its source. Then it starts the build on your own copy of
-the game.
+<h1 align="center">TZ-VI Launcher</h1>
 
-Nothing from the game is in this repository or in a release. You supply the game folder
-(the one with `game_scarlett_master.exe`). GPL-3.0-or-later.
+<p align="center"><strong>One window for the PC builds of the Xbox Series game.</strong> It lists the community builds from <a href="https://portwatch-vi.xyz/#top">PortWatch</a> with their measured stats. It installs a build from its GitHub release, or builds it from its source. Then it starts the build on your own copy of the game.</p>
+
+<p align="center">Nothing from the game is in this repository or in a release. You supply the game folder (the one with <code>game_scarlett_master.exe</code>). GPL-3.0-or-later.</p>
 
 ## Download
 
-Get `TZ-VI.Launcher_<version>_x64-setup.exe` (installer) or `TZ-VI.Launcher.exe` (runs as is)
-from [Releases](https://github.com/Okaf6/TZ-VI-Launcher/releases). The launcher checks this
-page for newer versions and can update itself from the sidebar or Settings.
+> Get `TZ-VI.Launcher_<version>_x64-setup.exe` (installer) or `TZ-VI.Launcher.exe` (runs as is)
+> from [Releases](https://github.com/Okaf6/TZ-VI-Launcher/releases). The launcher checks this
+> page for newer versions and can update itself from the sidebar or Settings.
 
 ## The window
 
-<p><img src="docs/screens/Play.png" alt="Play: the build you start, its settings and your last sessions" width="880"></p>
-
-<p><img src="docs/screens/InstalledBuilds.png" alt="Installed builds" width="880"></p>
-
-<p><img src="docs/screens/Builds.png" alt="Every build PortWatch tracks" width="880"></p>
-
-<p><img src="docs/screens/Buildsinstall.png" alt="Installing a build from its own releases" width="880"></p>
-
-<p><img src="docs/screens/BuildOptions.png" alt="A build's options" width="880"></p>
-
-<p><img src="docs/screens/Controlls.png" alt="Controls" width="880"></p>
-
-<p><img src="docs/screens/Mods.png" alt="Mods" width="880"></p>
-
-<p><img src="docs/screens/PortWatch.png" alt="PortWatch's scores" width="880"></p>
-
-<p><img src="docs/screens/Sessions.png" alt="Sessions and their frame rates" width="880"></p>
-
-<p><img src="docs/screens/SessionsInfo.png" alt="One session in detail" width="880"></p>
-
-<p><img src="docs/screens/Saves.png" alt="Saves" width="880"></p>
-
-<p><img src="docs/screens/CrasHelper.png" alt="Crash helper" width="880"></p>
-
-<p><img src="docs/screens/DiskUsage.png" alt="Disk usage" width="880"></p>
-
-<p><img src="docs/screens/System.png" alt="What this PC has" width="880"></p>
+<p align="center">
+<img src="docs/screens/InstalledBuilds.png" alt="A build's page: PortWatch's numbers and your own sessions" width="48%">
+<img src="docs/screens/Builds.png" alt="Every build PortWatch tracks" width="48%">
+</p>
+<p align="center">
+<img src="docs/screens/Mods.png" alt="PortWatch's mods" width="48%">
+<img src="docs/screens/Sessions.png" alt="Sessions and their frame rates" width="48%">
+</p>
+<p align="center">
+<img src="docs/screens/PortWatch.png" alt="PortWatch's scores" width="48%">
+<img src="docs/screens/System.png" alt="What this PC has" width="48%">
+</p>
 
 ## Requirements
 
