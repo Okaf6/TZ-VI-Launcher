@@ -4,7 +4,7 @@
   import { portwatch } from "$lib/stores/portwatch.svelte";
   import { api } from "$lib/api/commands";
   import { ago, num, pct } from "$lib/services/format";
-  import { fpsOf, modeOf, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
+  import { fpsOf, modeOf, repoName, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
   import { installArt } from "$lib/stores/images.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Segmented from "$lib/components/ui/Segmented.svelte";
@@ -20,7 +20,7 @@
   });
 
   function open(key: string) {
-    const installed = app.installs.find((i) => i.id === key || i.repo.toLowerCase() === (portwatch.byKey(key)?.repo ?? "").toLowerCase());
+    const installed = app.installs.find((i) => i.id === key || repoName(i.repo).toLowerCase() === repoName(portwatch.byKey(key)?.repo).toLowerCase());
     if (installed) app.openBuild(installed.id);
     else {
       app.detail = key;
@@ -81,7 +81,7 @@
       {#each top as e, i (e.key)}
         {@const m = modeOf(e.pw, portwatch.rt)}
         {@const score = scoreOf(m)}
-        {@const installed = app.installs.some((b) => b.id === e.key || b.repo.toLowerCase() === (e.repo ?? "").toLowerCase())}
+        {@const installed = app.installs.some((b) => b.id === e.key || repoName(b.repo).toLowerCase() === repoName(e.repo).toLowerCase())}
         <button type="button" style="--i: {i + 2}" class="group panel lift rise flex flex-col gap-3 p-4 text-left hover:border-line-strong" onclick={() => open(e.key)}>
           <div class="flex items-center gap-3">
             <Cover name={e.name} art={installArt(e.key, e.repo ?? "")} class="size-11 rounded-lg ring-1 ring-white/10 transition-transform duration-300 group-hover:scale-105" />

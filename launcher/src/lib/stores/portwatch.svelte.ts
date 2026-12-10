@@ -1,5 +1,5 @@
 import { api, errorText } from "$lib/api/commands";
-import { entries, type RtMode } from "$lib/services/portwatch";
+import { entries, repoName, type RtMode } from "$lib/services/portwatch";
 import type { Entry, PortWatch } from "$lib/types";
 
 class PortWatchStore {
@@ -27,7 +27,8 @@ class PortWatchStore {
 
   /** The entry for an installed build: by id, else by repository. */
   forInstall(id: string, repo: string): Entry | null {
-    return this.byKey(id) ?? this.list.find((e) => (e.repo ?? "").toLowerCase() === repo.toLowerCase()) ?? null;
+    const want = repoName(repo).toLowerCase();
+    return this.byKey(id) ?? (want ? this.list.find((e) => repoName(e.repo).toLowerCase() === want) ?? null : null);
   }
 }
 

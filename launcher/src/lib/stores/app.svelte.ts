@@ -8,6 +8,7 @@ import { jobs } from "./jobs.svelte";
 import { changes } from "./changes.svelte";
 import type { BuildUpdate, Install, LauncherUpdate, ReleaseNote, Session, Status } from "$lib/types";
 import { themeOf } from "$lib/services/themes";
+import { repoName } from "$lib/services/portwatch";
 
 export type Route = "library" | "build" | "builds" | "mods" | "sessions" | "saves" | "console" | "system" | "portwatch" | "settings" | "themes" | "about" | "crash" | "disk";
 
@@ -208,8 +209,8 @@ class AppStore {
   /** The install of a PortWatch build: the same key, or the same repository (an older install
    *  may have been made under another key). */
   installFor(key: string, repo: string | null | undefined): Install | null {
-    const r = (repo ?? "").toLowerCase();
-    return this.installs.find((i) => i.id === key) ?? (r ? this.installs.find((i) => i.repo.toLowerCase() === r) : undefined) ?? null;
+    const r = repoName(repo).toLowerCase();
+    return this.installs.find((i) => i.id === key) ?? (r ? this.installs.find((i) => repoName(i.repo).toLowerCase() === r) : undefined) ?? null;
   }
 
   hasUpdate(id: string): boolean {

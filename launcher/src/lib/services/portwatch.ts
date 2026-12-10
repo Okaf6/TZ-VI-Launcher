@@ -12,6 +12,13 @@ export const RT_OPTIONS: { value: RtMode; label: string }[] = [
 
 const lower = (s: string | null | undefined) => (s ?? "").toLowerCase();
 
+/** `owner/name`. PortWatch writes LarpCity as `git.larpcity.xyz/larpcity/larp`; installs keep `larpcity/larp`. */
+export function repoName(repo: string | null | undefined): string {
+  let s = (repo ?? "").trim().replace(/\/+$/, "").replace(/\.git$/i, "");
+  s = s.replace(/^https?:\/\//i, "").replace(/^www\./i, "");
+  return s.replace(/^(?:git\.larpcity\.xyz|github\.com)\//i, "");
+}
+
 export function modeOf(b: PwBuild | null, rt: RtMode): PwMode | null {
   if (!b) return null;
   if (rt === "best") {
@@ -37,14 +44,15 @@ export function safeId(key: string): string {
 
 function effortFor(pw: PortWatch, b: PwBuild): Effort | null {
   const efforts = pw.tracker?.efforts ?? [];
-  return efforts.find((e) => (b.effortId && e.id === b.effortId) || (b.repo && lower(e.repo) === lower(b.repo))) ?? null;
+  return efforts.find((e) => (b.effortId && e.id === b.effortId) || (b.repo && lower(repoName(e.repo)) === lower(repoName(b.repo)))) ?? null;
 }
 
 /** Every build on PortWatch's list, best score first. */
 export function entries(pw: PortWatch | null, rt: RtMode): Entry[] {
   const list: Entry[] = [];
   for (const [key, b] of Object.entries(pw?.community?.builds ?? {})) {
-    list.push({ key: safeId(key), name: b.name || key, repo: b.repo ?? null, pw: b, effort: pw ? effortFor(pw, b) : null });
+    const repo = repoName(b.repo);
+    list.push({ key: safeId(key), name: b.name || key, repo: repo || null, pw: b, effort: pw ? effortFor(pw, b) : null });
   }
   // LarpCity Neo is published on the same forge as LarpCity. PortWatch does not
   // list it yet, so it has no score; the Builds sheet still offers its releases.
@@ -57,19 +65,20 @@ export function entries(pw: PortWatch | null, rt: RtMode): Entry[] {
 
 /** The page for this repository. `larpcity/…` lives on its forge; GitHub no longer publishes it. */
 export function repoPage(repo: string): string {
-  return repo.toLowerCase().startsWith("larpcity/") ? `https://git.larpcity.xyz/${repo}` : `https://github.com/${repo}`;
+  const name = repoName(repo);
+  return name.toLowerCase().startsWith("larpcity/") ? `https://git.larpcity.xyz/${name}` : `https://github.com/${name}`;
 }
 
 /** The short name of the site that publishes this repository. */
 export function repoHost(repo: string | null): string {
-  return repo?.toLowerCase().startsWith("larpcity/") ? "git.larpcity.xyz" : "GitHub";
+  return repoName(repo).toLowerCase().startsWith("larpcity/") ? "git.larpcity.xyz" : "GitHub";
 }
 
 /** The flagged group this repository is in, if PortWatch lists it. */
 export function flagOf(pw: PortWatch | null, repo: string | null) {
   if (!repo) return null;
-  const r = lower(repo);
-  return (pw?.tracker?.flagged ?? []).find((f) => (f.members ?? []).some((m) => m.toLowerCase() === r)) ?? null;
+  const r = lower(repoName(repo));
+  return (pw?.tracker?.flagged ?? []).find((f) => (f.members ?? []).some((m) => lower(repoName(m)) === r)) ?? null;
 }
 
 export interface Block {
@@ -90,7 +99,7 @@ export function blockOf(pw: PortWatch | null, e: Entry): Block | null {
       ? { label: "Flagged as malware", title: title || "PortWatch calls this malware.", tone: "bad" }
       : { label: "Flagged", title: title || "PortWatch flags this repository.", tone: "warn" };
   }
-  const n = (pw?.tracker?.nukedBuilds ?? []).find((x) => lower(x.repo) === lower(e.repo));
+  const n = (pw?.tracker?.nukedBuilds ?? []).find((x) => lower(repoName(x.repo)) === lower(repoName(e.repo)));
   if (n) return { label: `Taken down (${n.cause.toUpperCase()}, ${n.at})`, tone: "bad" };
   const missing = e.effort?.stats?.missingStatus;
   if (missing === 451) return { label: "Taken down (DMCA)", tone: "bad" };

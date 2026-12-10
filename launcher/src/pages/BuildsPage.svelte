@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Search, RefreshCw, ArrowUpCircle, LayoutList } from "@lucide/svelte";
+  import { Search, RefreshCw, LayoutList } from "@lucide/svelte";
   import { app } from "$lib/stores/app.svelte";
   import { jobs } from "$lib/stores/jobs.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
@@ -138,7 +138,7 @@
                     <Badge tone="accent">Working…</Badge>
                   {:else if inst}
                     <Badge tone="ok">Installed</Badge>
-                    {#if app.hasUpdate(inst.id)}<ArrowUpCircle class="size-4 text-accent-strong" aria-label="Update available" />{/if}
+                    {#if app.hasUpdate(inst.id)}<Badge tone="accent">{app.updates[inst.id]?.latest ?? "Update"}</Badge>{/if}
                   {:else if why}
                     <Badge tone={why.tone} title={why.title}>{why.label}</Badge>
                   {/if}

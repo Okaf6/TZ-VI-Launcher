@@ -122,8 +122,26 @@ pub async fn portwatch_data(force: Option<bool>) -> Value {
     tauri::async_runtime::spawn_blocking(move || portwatch(force)).await.unwrap_or(Value::Null)
 }
 
+/// `owner/name`, also when PortWatch writes `git.larpcity.xyz/owner/name` or a full page URL.
+pub fn repo_name(repo: &str) -> String {
+    let mut s = repo.trim().trim_end_matches('/');
+    if let Some(rest) = s.strip_suffix(".git") {
+        s = rest;
+    }
+    let s = s.trim_start_matches("https://").trim_start_matches("http://");
+    let s = s.trim_start_matches("www.");
+    let lower = s.to_ascii_lowercase();
+    for host in ["git.larpcity.xyz/", "github.com/"] {
+        if lower.starts_with(host) {
+            return s[host.len()..].to_owned();
+        }
+    }
+    s.to_owned()
+}
+
 /// "owner/name", in GitHub's own characters only.
 pub fn valid_repo(repo: &str) -> bool {
+    let repo = repo_name(repo);
     let mut parts = repo.split('/');
     let ok = |p: Option<&str>| {
         p.is_some_and(|p| !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)))
@@ -174,12 +192,14 @@ pub const LARPCITY: &str = "https://git.larpcity.xyz";
 
 /// The forge that publishes this repository, when it is not GitHub.
 pub fn forge_of(repo: &str) -> Option<&'static str> {
-    (repo.to_ascii_lowercase().starts_with("larpcity/") && valid_repo(repo)).then_some(LARPCITY)
+    let repo = repo_name(repo);
+    (repo.to_ascii_lowercase().starts_with("larpcity/") && valid_repo(&repo)).then_some(LARPCITY)
 }
 
 /// Where a release file for this repository is allowed to come from.
 pub fn release_prefix(repo: &str) -> String {
-    match forge_of(repo) {
+    let repo = repo_name(repo);
+    match forge_of(&repo) {
         Some(host) => format!("{host}/{repo}/releases/download/"),
         None => format!("https://github.com/{repo}/releases/download/"),
     }
@@ -187,7 +207,8 @@ pub fn release_prefix(repo: &str) -> String {
 
 /// The zip of one branch.
 pub fn source_zip(repo: &str, branch: &str) -> String {
-    match forge_of(repo) {
+    let repo = repo_name(repo);
+    match forge_of(&repo) {
         Some(host) => format!("{host}/{repo}/archive/{branch}.zip"),
         None => format!("https://codeload.github.com/{repo}/zip/refs/heads/{branch}"),
     }
@@ -213,8 +234,8 @@ fn sum_of(text: &str, name: &str) -> Option<String> {
 /// One LarpCity repository, in the same shape as `github`.
 fn forgejo(repo: &str, force: bool) -> Value {
     let host = LARPCITY;
+    let repo = repo_name(repo);
     let name = format!("forge3-{}.json", repo.replace('/', "__"));
-    let repo = repo.to_owned();
     let got = cached(&name, GITHUB_AGE, force, move || {
         let (code, body) = get(&format!("{host}/api/v1/repos/{repo}"), None)?;
         let info: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
@@ -272,12 +293,13 @@ fn forgejo(repo: &str, force: bool) -> Value {
 
 /// GitHub, or LarpCity's forge when that is where the repository lives now.
 pub fn project(repo: &str, force: bool) -> Value {
-    if forge_of(repo).is_some() { forgejo(repo, force) } else { github(repo, force) }
+    let repo = repo_name(repo);
+    if forge_of(&repo).is_some() { forgejo(&repo, force) } else { github(&repo, force) }
 }
 
 pub fn github(repo: &str, force: bool) -> Value {
+    let repo = repo_name(repo);
     let name = format!("gh2-{}.json", repo.replace('/', "__"));
-    let repo = repo.to_owned();
     let got = cached(&name, GITHUB_AGE, force, move || {
         let (code, body) = get(&format!("https://api.github.com/repos/{repo}"), Some("application/vnd.github+json"))?;
         let info: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
@@ -317,6 +339,7 @@ pub fn github(repo: &str, force: bool) -> Value {
 
 #[tauri::command]
 pub async fn github_info(repo: String, force: Option<bool>) -> Result<Value, String> {
+    let repo = repo_name(&repo);
     if !valid_repo(&repo) {
         return Err("not a GitHub repository name".into());
     }
@@ -326,10 +349,11 @@ pub async fn github_info(repo: String, force: Option<bool>) -> Result<Value, Str
 
 /// The newest commit on a branch, as its full hash.
 pub fn branch_commit(repo: &str, branch: &str) -> Option<String> {
-    if !valid_repo(repo) || !valid_ref(branch) {
+    let repo = repo_name(repo);
+    if !valid_repo(&repo) || !valid_ref(branch) {
         return None;
     }
-    if forge_of(repo).is_some() {
+    if forge_of(&repo).is_some() {
         let (code, body) = get(&format!("{LARPCITY}/api/v1/repos/{repo}/commits?sha={branch}&limit=1"), None).ok()?;
         let list: Value = serde_json::from_slice(&body).ok()?;
         let sha = list.as_array()?.first()?.get("sha")?.as_str()?.to_owned();
@@ -345,7 +369,7 @@ pub fn flagged(repo: &str) -> bool {
     let Some(tracker) = std::fs::read(cache_dir().join("portwatch-tracker.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else {
         return false;
     };
-    let repo = repo.to_ascii_lowercase();
+    let repo = repo_name(repo).to_ascii_lowercase();
     tracker
         .get("flagged")
         .and_then(|f| f.as_array())
@@ -354,7 +378,7 @@ pub fn flagged(repo: &str) -> bool {
         .filter_map(|f| f.get("members").and_then(|m| m.as_array()))
         .flatten()
         .filter_map(|m| m.as_str())
-        .any(|m| m.to_ascii_lowercase() == repo)
+        .any(|m| repo_name(m).to_ascii_lowercase() == repo)
 }
 
 const MODS: &str = "https://portwatch-vi.xyz/data/mods.json";
@@ -457,6 +481,7 @@ pub fn text_of(url: &str) -> Result<String, String> {
 
 /// `branch_commit`, kept for an hour.
 pub fn branch_commit_cached(repo: &str, branch: &str, force: bool) -> Option<String> {
+    let repo = repo_name(repo);
     let name = format!("commit-{}-{}.json", repo.replace('/', "__"), branch.replace(['/', '\\'], "_"));
     let (repo, branch) = (repo.to_owned(), branch.to_owned());
     let got = cached(&name, GITHUB_AGE, force, move || {
@@ -473,7 +498,10 @@ mod tests {
     fn larpcity_is_the_forge() {
         assert_eq!(forge_of("larpcity/larp"), Some(LARPCITY));
         assert_eq!(forge_of("LarpCity/LarpCity-Neo"), Some(LARPCITY));
+        assert_eq!(forge_of("git.larpcity.xyz/larpcity/larp"), Some(LARPCITY));
+        assert_eq!(forge_of("https://git.larpcity.xyz/larpcity/larp"), Some(LARPCITY));
         assert_eq!(forge_of("Okaf6/TZ-VI-Launcher"), None);
+        assert_eq!(release_prefix("git.larpcity.xyz/larpcity/larp"), "https://git.larpcity.xyz/larpcity/larp/releases/download/");
         assert_eq!(release_prefix("larpcity/larp"), "https://git.larpcity.xyz/larpcity/larp/releases/download/");
         assert_eq!(source_zip("larpcity/larpcity-neo", "main"), "https://git.larpcity.xyz/larpcity/larpcity-neo/archive/main.zip");
         assert_eq!(source_zip("iceboerg00/larp-amd", "main"), "https://codeload.github.com/iceboerg00/larp-amd/zip/refs/heads/main");

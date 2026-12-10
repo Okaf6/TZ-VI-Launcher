@@ -15,7 +15,7 @@ const IMAGE_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 const MISSING_AGE: Duration = Duration::from_secs(24 * 3600);
 const MAX_BYTES: usize = 3 * 1024 * 1024;
 /// Hosts whose repositories PortWatch writes as `host/owner/name`.
-const HOSTS: &[&str] = &["codeberg.org", "codefloe.com", "git.gtahub.st", "gitea.com"];
+const HOSTS: &[&str] = &["codeberg.org", "codefloe.com", "git.gtahub.st", "git.larpcity.xyz", "gitea.com"];
 
 fn part_ok(p: &str) -> bool {
     !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
