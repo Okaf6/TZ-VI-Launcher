@@ -279,6 +279,33 @@ fn is_larp(install: &install::Install) -> bool {
     Path::new(&install.exe).file_stem().is_some_and(|s| s.to_string_lossy().to_ascii_lowercase().starts_with("larp"))
 }
 
+/// Builds that load loose `.asi` / `.dll` from `mods\` (every PortWatch VIctory/larp fork,
+/// vodka, and any install that already has a mods or Script Hook folder).
+fn accepts_mods(install: &install::Install) -> bool {
+    if is_larp(install) {
+        return true;
+    }
+    let stem = Path::new(&install.exe)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if stem.contains("vodka")
+        || stem.contains("victory")
+        || stem.contains("darner")
+        || stem.contains("longroad")
+        || stem.contains("revictory")
+        || stem.contains("justcity")
+    {
+        return true;
+    }
+    let app = build_dir(&install.id).join("app");
+    let pkg = install::package_dir(install);
+    app.join("mods").is_dir()
+        || pkg.join("mods").is_dir()
+        || app.join("data").join("shvi").exists()
+        || pkg.join("data").join("shvi").exists()
+}
+
 /// Downloads a mod's file into the build's (or the tool's) download folder and checks it.
 fn fetch(r: &Reporter, m: &ModDef, release: &Release, asset: &net::Asset, into: &Path) -> Result<PathBuf, String> {
     fetch_from(r, m.host, m.repo, release, asset, into)
@@ -322,8 +349,8 @@ fn fetch_from(r: &Reporter, host: Host, repo: &str, release: &Release, asset: &n
 
 fn install_into_build(r: &Reporter, m: &ModDef, build: &str, force: bool) -> Result<String, String> {
     let mut inst = install::load(build).ok_or("the build is not installed")?;
-    if !is_larp(&inst) && m.kind != Kind::Beside {
-        return Err(format!("{} is made for larp builds; this build runs {}", m.name, inst.exe));
+    if !accepts_mods(&inst) && m.kind != Kind::Beside {
+        return Err(format!("{} needs a build with a mods folder; {} has none", m.name, inst.name));
     }
     r.send("download", "Asking for the newest release", 0, 0);
     let (found, error) = newest(m, force);
@@ -582,7 +609,7 @@ fn list_dir(app: &Path, dir: &Path, place: &'static str, on: bool, exts: &[&str]
 pub fn build_mods(id: String) -> Result<BuildMods, String> {
     let inst = install::load(&id).ok_or("not installed")?;
     let app = build_dir(&id).join("app");
-    let supports = is_larp(&inst);
+    let supports = accepts_mods(&inst);
     let mut files = Vec::new();
     list_dir(&app, &app.join("mods"), "mods", true, &[".asi", ".dll"], &inst.mods, &mut files);
     let shvi = app.join("data").join("shvi");
@@ -914,8 +941,8 @@ fn plugin_dir(dir: &Path, depth: u32) -> Option<PathBuf> {
 /// A release with only a program, or a DLL that replaces a system one, is refused.
 fn install_listed(r: &Reporter, m: &PwMod, build: &str) -> Result<String, String> {
     let mut inst = install::load(build).ok_or("the build is not installed")?;
-    if !is_larp(&inst) {
-        return Err(format!("{} goes into a larp-family build's mods folder; {} has none", m.name, inst.name));
+    if !accepts_mods(&inst) {
+        return Err(format!("{} goes into a build's mods folder; {} has none", m.name, inst.name));
     }
     r.send("download", "Asking for the newest release", 0, 0);
     let answer = net::github(&m.repo, true);

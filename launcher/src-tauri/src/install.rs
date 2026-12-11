@@ -70,7 +70,20 @@ pub struct Install {
     pub has_intro: bool,
 }
 
-#[derive(Serialize, Deserialize, Clone, Default)]
+fn true_default() -> bool {
+    true
+}
+fn workers_default() -> u8 {
+    8
+}
+fn ds_strength_default() -> String {
+    "strong".into()
+}
+fn ds_lightbar_default() -> String {
+    "dynamic".into()
+}
+
+#[derive(Serialize, Deserialize, Clone)]
 pub struct BuildPrefs {
     /// "series-s" or "series-x"; empty follows the launcher's setting.
     #[serde(default)]
@@ -81,6 +94,96 @@ pub struct BuildPrefs {
     /// Keep the game's intro video (larp's `-Intro`).
     #[serde(default)]
     pub intro: bool,
+    /// Title add-on: Ultimate Edition (`LARP_OWNED` id 9PN4LLBR8RCH).
+    #[serde(default)]
+    pub ultimate_edition: bool,
+    /// Title add-on: Vice City Pack (`LARP_OWNED` id 9PLVSSH8849X).
+    #[serde(default)]
+    pub vice_city_pack: bool,
+    /// Async compute queue (`LARP_ASYNC_COMPUTE=0` turns it off). Vodka-launcher default: on.
+    #[serde(default = "true_default")]
+    pub async_compute: bool,
+    /// Lazy pipeline compilation (`LARP_LAZY_PIPELINES`).
+    #[serde(default)]
+    pub lazy_pipelines: bool,
+    /// Command-recording threads 5..=8 (`LARP_SUBRENDER_WORKERS`).
+    #[serde(default = "workers_default")]
+    pub subrender_workers: u8,
+    /// Optional mip bias override (`LARP_MIP_BIAS`). Empty / none = Auto.
+    #[serde(default)]
+    pub mip_bias: Option<f32>,
+    /// Optional stream budget in MB (`--stream-budget` when the build takes it).
+    #[serde(default)]
+    pub stream_budget: Option<u64>,
+    /// Optional card VRAM budget in MB (`--card-budget`).
+    #[serde(default)]
+    pub card_budget: Option<u64>,
+    /// Texture retention cache MiB (`LARP_KEPT_MIPS_MB`). None = Auto.
+    #[serde(default)]
+    pub kept_mips_mb: Option<u64>,
+    /// DirectStorage disk cache cap in GB (`LARP_DSTORAGE_CACHE_GB`). None = build default.
+    #[serde(default)]
+    pub dstorage_cache_gb: Option<u64>,
+    /// Ultrawide / any-aspect (`LARP_ULTRAWIDE`).
+    #[serde(default)]
+    pub ultrawide: bool,
+    /// Allow tearing (off → `LARP_NO_TEARING=1`). Vodka-launcher default: allow.
+    #[serde(default = "true_default")]
+    pub allow_tearing: bool,
+    /// Force vsync (`LARP_VSYNC=1`).
+    #[serde(default)]
+    pub vsync: bool,
+    /// Weather fix (`LARP_WEATHER_FIX=1`).
+    #[serde(default)]
+    pub weather_fix: bool,
+    /// DualSense adaptive triggers. Off → `LARP_DS_TRIGGERS=0`.
+    #[serde(default = "true_default")]
+    pub ds_triggers: bool,
+    /// DualSense USB haptics. Off → `LARP_DS_HAPTICS=0`.
+    #[serde(default = "true_default")]
+    pub ds_haptics: bool,
+    /// `strong` / `medium` / `weak` / `off` → `LARP_DS_TRIGGER_STRENGTH`.
+    #[serde(default = "ds_strength_default")]
+    pub ds_trigger_strength: String,
+    /// `dynamic` or a fixed colour → `LARP_DS_LIGHTBAR` (unset when dynamic).
+    #[serde(default = "ds_lightbar_default")]
+    pub ds_lightbar: String,
+    /// Optional MFG-Unlocker DLL path. Empty = built-in `mfg/MFGUnlocker.dll`.
+    #[serde(default)]
+    pub mfg_unlocker: String,
+    /// Optional shader-replace folder. Empty = beside the exe.
+    #[serde(default)]
+    pub shader_replace: String,
+}
+
+impl Default for BuildPrefs {
+    fn default() -> Self {
+        Self {
+            console: String::new(),
+            vicex: false,
+            intro: false,
+            ultimate_edition: false,
+            vice_city_pack: false,
+            async_compute: true,
+            lazy_pipelines: false,
+            subrender_workers: 8,
+            mip_bias: None,
+            stream_budget: None,
+            card_budget: None,
+            kept_mips_mb: None,
+            dstorage_cache_gb: None,
+            ultrawide: false,
+            allow_tearing: true,
+            vsync: false,
+            weather_fix: false,
+            ds_triggers: true,
+            ds_haptics: true,
+            ds_trigger_strength: ds_strength_default(),
+            ds_lightbar: ds_lightbar_default(),
+            mfg_unlocker: String::new(),
+            shader_replace: String::new(),
+        }
+    }
 }
 
 impl Install {
@@ -126,6 +229,14 @@ pub fn build_dir(id: &str) -> PathBuf {
 
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) && !id.starts_with('.')
+}
+
+/// A build's own desktop launcher (`vodka-launcher.exe` and the same kind of program).
+/// The launcher starts the port itself and never opens these.
+pub(crate) fn foreign_launcher(path: &str) -> bool {
+    Path::new(path)
+        .file_stem()
+        .is_some_and(|s| s.to_string_lossy().to_ascii_lowercase().contains("launcher"))
 }
 
 pub fn load(id: &str) -> Option<Install> {
@@ -414,7 +525,12 @@ pub(crate) fn survey(mut install: &mut Install) {
             }
             let rel = path.strip_prefix(base).map(|p| p.to_string_lossy().into_owned()).unwrap_or(name.clone());
             let lower = name.to_ascii_lowercase();
-            if lower.ends_with(".exe") && !lower.contains("unins") && !lower.contains("crashpad") && !lower.starts_with("vc_redist") {
+            if lower.ends_with(".exe")
+                && !lower.contains("unins")
+                && !lower.contains("crashpad")
+                && !lower.starts_with("vc_redist")
+                && !foreign_launcher(&name)
+            {
                 exes.push(rel);
             } else if lower.ends_with(".bat") || lower.ends_with(".cmd") {
                 scripts.push(rel);
@@ -424,18 +540,14 @@ pub(crate) fn survey(mut install: &mut Install) {
     walk(&app, &app, 0, &skip_dirs, &mut exes, &mut scripts);
     exes.sort();
     scripts.sort();
+    if foreign_launcher(&install.exe) {
+        // A previous look started the build's own launcher. Drop that choice so Play
+        // uses the port (vodka.exe, larp.exe) and reads its --help, not the window.
+        install.exe.clear();
+        install.args.clear();
+    }
     if install.exe.is_empty() || !exes.contains(&install.exe) {
-        // The emulator, not a helper: larp first, then a name like the repository's, then the biggest.
-        let repo_name = install.repo.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
-        let stem = |p: &String| Path::new(p).file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-        let size = |p: &String| std::fs::metadata(app.join(p)).map(|m| m.len()).unwrap_or(0);
-        install.exe = exes
-            .iter()
-            .find(|p| stem(p) == "larp")
-            .or_else(|| exes.iter().find(|p| !repo_name.is_empty() && stem(p) == repo_name))
-            .or_else(|| exes.iter().max_by_key(|p| size(p)))
-            .cloned()
-            .unwrap_or_default();
+        install.exe = pick_exe(&app, &exes, &install.repo);
     }
     if install.args.trim().is_empty() {
         install.args = crate::play::DEFAULT_ARGS.to_owned();
@@ -455,6 +567,19 @@ pub(crate) fn survey(mut install: &mut Install) {
         install.launch = "exe".into();
     }
     crate::cli_help::align(&mut install);
+}
+
+/// The emulator, not a helper: larp first, then a name like the repository's, then the biggest.
+fn pick_exe(app: &Path, exes: &[String], repo: &str) -> String {
+    let repo_name = repo.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+    let stem = |p: &String| Path::new(p).file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let size = |p: &String| std::fs::metadata(app.join(p)).map(|m| m.len()).unwrap_or(0);
+    exes.iter()
+        .find(|p| stem(p) == "larp")
+        .or_else(|| exes.iter().find(|p| !repo_name.is_empty() && stem(p) == repo_name))
+        .or_else(|| exes.iter().max_by_key(|p| size(p)))
+        .cloned()
+        .unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------
@@ -829,6 +954,125 @@ pub fn rescan(id: String) -> Result<Install, String> {
     survey(&mut install);
     save(&install)?;
     Ok(install)
+}
+
+/// Copies a folder the user already has into `builds\<id>\app` and treats it like an install.
+/// The copy is real files. A junction is not followed, so removing the build later cannot
+/// delete the folder they picked.
+#[tauri::command]
+pub async fn import_build(app: AppHandle, jobs: tauri::State<'_, Jobs>) -> Result<String, String> {
+    let picked = tauri::async_runtime::spawn_blocking(|| rfd::FileDialog::new().set_title("The folder that holds the build").pick_folder())
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(dir) = picked else { return Ok(String::new()) };
+    if inside_launcher(&dir) {
+        return Err("Pick the build's own folder, not one this launcher already keeps.".into());
+    }
+    if !folder_has_program(&dir, 0) {
+        return Err("That folder has no program to start.".into());
+    }
+    let mut id = slug_id(&dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
+    let mut n = 2u32;
+    while build_dir(&id).exists() {
+        id = format!("{}-{n}", slug_id(&dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()));
+        n += 1;
+        if n > 50 {
+            return Err("too many copies of this folder".into());
+        }
+    }
+    let name = dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| id.clone());
+    let dest_id = id.clone();
+    let from = dir.clone();
+    let job = format!("import-{id}");
+    start_job(&app, &jobs, &job, move |r| {
+        r.send("install", "Copying the build", 0, 0);
+        let app_dir = build_dir(&dest_id).join("app");
+        if let Err(e) = copy_tree(&from, &app_dir) {
+            let _ = std::fs::remove_dir_all(build_dir(&dest_id));
+            return Err(e);
+        }
+        let mut install = Install {
+            id: dest_id.clone(),
+            name,
+            kind: "import".into(),
+            version: "imported".into(),
+            installed: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+            ..Install::default()
+        };
+        survey(&mut install);
+        if install.exe.is_empty() {
+            let _ = std::fs::remove_dir_all(build_dir(&dest_id));
+            return Err("That folder has no program to start.".into());
+        }
+        save(&install)?;
+        Ok(format!("Imported {}", install.name))
+    })?;
+    Ok(id)
+}
+
+fn inside_launcher(path: &Path) -> bool {
+    let Ok(path) = path.canonicalize() else { return false };
+    let Ok(root) = crate::root().canonicalize() else { return false };
+    path.starts_with(root)
+}
+
+fn slug_id(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .filter_map(|c| {
+            if c.is_ascii_alphanumeric() {
+                Some(c.to_ascii_lowercase())
+            } else if c == ' ' || c == '-' || c == '_' {
+                Some('-')
+            } else {
+                None
+            }
+        })
+        .collect();
+    let s = s.trim_matches('-');
+    let s: String = s.chars().take(48).collect();
+    if valid_id(&s) { s } else { "build".into() }
+}
+
+fn folder_has_program(dir: &Path, depth: u32) -> bool {
+    if depth > 3 {
+        return false;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else { return false };
+    for e in rd.flatten() {
+        let path = e.path();
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.ends_with(".exe") && !foreign_launcher(&name) && !name.contains("unins") && !name.starts_with("vc_redist") {
+            return true;
+        }
+        let dir_ok = e.file_type().ok().is_some_and(|t| t.is_dir() && !t.is_symlink());
+        if dir_ok && folder_has_program(&path, depth + 1) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Copies files. A junction or symlink is left behind so the original folder stays put.
+fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    for entry in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
+        let path = entry.path();
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let target = to.join(entry.file_name());
+        if meta.is_dir() {
+            copy_tree(&path, &target)?;
+        } else if meta.is_file() {
+            std::fs::copy(&path, &target).map_err(|e| format!("{}: {e}", target.display()))?;
+        }
+    }
+    Ok(())
 }
 
 /// Removes a build: its program, cache, data and source. The window asks first.

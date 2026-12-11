@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ExternalLink, Info, LayoutList, Puzzle, Save, History, Terminal, Radar, FolderOpen, RefreshCw, ShieldCheck, ArrowUpCircle, CircleCheck, ScrollText, LifeBuoy } from "@lucide/svelte";
+  import { ExternalLink, Info, LayoutList, Puzzle, Save, History, Terminal, Radar, FolderOpen, RefreshCw, ShieldCheck, ArrowUpCircle, CircleCheck, ScrollText, LifeBuoy, CircleHelp } from "@lucide/svelte";
   import type { Component } from "svelte";
   import { api } from "$lib/api/commands";
   import { app, type Route } from "$lib/stores/app.svelte";
@@ -26,6 +26,7 @@
     { route: "sessions", icon: History, title: "Sessions", body: "Every play: average fps, 1 % and 5 % lows, length and how it ended." },
     { route: "console", icon: Terminal, title: "Console", body: "The game's log and your mods' logs, coloured, live while it runs." },
     { route: "crash", icon: LifeBuoy, title: "Crash helper", body: "An exit code or crash log, explained, with the usual fix one click away." },
+    { route: "help", icon: CircleHelp, title: "Help", body: "Controller and PC fixes that apply to every PortWatch build, including a dead XInput slot." },
     { route: "portwatch", icon: Radar, title: "PortWatch", body: "Players' scores, frame rates and crash reports, for every build." },
   ];
 

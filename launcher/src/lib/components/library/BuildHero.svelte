@@ -1,6 +1,6 @@
 <script lang="ts">
   import { DropdownMenu } from "bits-ui";
-  import { Play, Square, MoreHorizontal, FolderOpen, FileText, Gauge, Trash2, ArrowUpCircle, Info, ExternalLink, Code, Puzzle, ScrollText, LifeBuoy, Zap } from "@lucide/svelte";
+  import { Play, Square, MoreHorizontal, FolderOpen, FileText, Gauge, Trash2, ArrowUpCircle, Info, ExternalLink, Code, Puzzle, ScrollText, LifeBuoy, Zap, Box } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
   import { toasts } from "$lib/stores/toast.svelte";
@@ -50,13 +50,22 @@
     });
   });
 
+  async function prepareOnly() {
+    app.openBuild(inst.id, "overview");
+    const id = await app.run(() => api.shaderPrepare(inst.id));
+    if (id) jobs.begin(id, "Preparing shaders");
+  }
+
   async function prepareThenPlay() {
+    app.openBuild(inst.id, "overview");
     const id = await app.run(() => api.shaderPrepare(inst.id));
     if (!id) return;
     thenPlay = true;
     jobs.begin(id, "Preparing shaders, then starting");
   }
 
+  const canPrepare = $derived(shaders?.kind === "preload" || shaders?.kind === "prepare");
+  const preparing = $derived(jobs.running(`shaders-${inst.id}`));
   const running = $derived(app.running === inst.id);
   const otherRunning = $derived(!!app.running && app.running !== inst.id);
   const update = $derived(app.updates[inst.id]);
@@ -115,13 +124,18 @@
           </button>
         {/if}
         {#if inst.kind === "source"}<Badge><Code class="size-3" />Built from source</Badge>{/if}
+        {#if inst.kind === "import"}<Badge>Imported</Badge>{/if}
       </div>
       <h1 class="mt-1 truncate font-display text-[42px] leading-[0.9] font-bold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgb(0_0_0/0.6)]">{inst.name}</h1>
       <p class="mt-2 flex items-center gap-2 text-sm text-white/70">
         <span>{inst.version}</span><span class="text-white/30">·</span>
-        <button type="button" class="flex items-center gap-1 hover:text-white" onclick={() => void app.run(() => api.openUrl(repoPage(inst.repo)))}>
-          {inst.repo}<ExternalLink class="size-3" />
-        </button>
+        {#if inst.repo}
+          <button type="button" class="flex items-center gap-1 hover:text-white" onclick={() => void app.run(() => api.openUrl(repoPage(inst.repo)))}>
+            {inst.repo}<ExternalLink class="size-3" />
+          </button>
+        {:else}
+          <span>Imported folder</span>
+        {/if}
       </p>
     </div>
 
@@ -153,6 +167,18 @@
         >
           {#if app.starting !== inst.id}<Play class="size-4 fill-current" />{/if}Play
         </Button>
+        {#if canPrepare}
+          <Button
+            variant="secondary"
+            size="lg"
+            class="border-white/12 bg-black/50 text-white backdrop-blur-md hover:bg-black/40"
+            busy={preparing}
+            disabled={otherRunning || running}
+            onclick={() => void prepareOnly()}
+          >
+            {#if !preparing}<Box class="size-4" />{/if}Prepare shaders
+          </Button>
+        {/if}
       {/if}
 
       <DropdownMenu.Root>
@@ -165,7 +191,7 @@
               <DropdownMenu.Item class={item} disabled={running || otherRunning} onSelect={() => void app.play(inst.id, true)}><Puzzle class="size-4 text-muted" />Play without mods</DropdownMenu.Item>
               <DropdownMenu.Separator class="my-1 h-px bg-line" />
             {/if}
-            {#if shaders?.kind === "preload" && !shaders.prepared}
+            {#if canPrepare && !shaders?.prepared}
               <DropdownMenu.Item class={item} disabled={running || otherRunning || thenPlay} onSelect={() => void prepareThenPlay()}><Zap class="size-4 text-muted" />Prepare shaders, then start</DropdownMenu.Item>
             {/if}
             <DropdownMenu.Item class={item} onSelect={() => void app.run(() => api.openBuild(inst.id, "app"))}><FolderOpen class="size-4 text-muted" />Open the build's folder</DropdownMenu.Item>

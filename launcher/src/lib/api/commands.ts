@@ -45,6 +45,8 @@ import type {
   SaveSource,
   ShaderStatus,
   ReleaseNote,
+  RuntimeList,
+  SetupReport,
 } from "$lib/types";
 
 /** The Rust side reports errors as plain strings. */
@@ -176,6 +178,13 @@ export const api = {
   shaderStatus: (id: string) => invoke<ShaderStatus>("shader_status", { id }),
   shaderPrepare: (id: string) => invoke<string>("shader_prepare", { id }),
   shaderClear: (id: string) => invoke<ShaderStatus>("shader_clear", { id }),
+  runtimeStatus: (id: string) => invoke<RuntimeList>("runtime_status", { id }),
+  runtimeInstall: (id: string, component: string) => invoke<string>("runtime_install", { id, component }),
+  runtimeImport: (id: string) => invoke<RuntimeList>("runtime_import", { id }),
+  runtimeFolder: (id: string, component: string) => invoke<boolean>("runtime_folder", { id, component }),
+  setupStatus: (id: string) => invoke<SetupReport>("setup_status", { id }),
+  setupApply: (id: string, action: string) => invoke<boolean>("setup_apply", { id, action }),
+  importBuild: () => invoke<string>("import_build"),
   notesPending: () => invoke<ReleaseNote[]>("notes_pending"),
   notesSeen: (keys: string[]) => invoke<void>("notes_seen", { keys }),
   releaseNotes: (id: string | null, force = false) => invoke<ReleaseNote[]>("release_notes", { id, force }),

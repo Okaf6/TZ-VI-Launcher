@@ -29,8 +29,6 @@ fn url_of(key: &str) -> Option<String> {
     }
     let parts: Vec<&str> = key.split('/').collect();
     match parts.as_slice() {
-        // LarpCity's GitHub account is suspended; the picture is the forge's.
-        [owner, name] if owner.eq_ignore_ascii_case("larpcity") && part_ok(name) => Some("https://git.larpcity.xyz/larpcity.png".into()),
         [owner, name] if part_ok(owner) && part_ok(name) => Some(format!("https://github.com/{owner}.png?size=256")),
         [host, owner, name] if HOSTS.contains(&host.to_ascii_lowercase().as_str()) && part_ok(owner) && part_ok(name) => {
             Some(format!("https://{}/{owner}.png", host.to_ascii_lowercase()))
@@ -121,8 +119,8 @@ mod tests {
     #[test]
     fn keys() {
         assert_eq!(url_of("iceboerg00/larp-amd").as_deref(), Some("https://github.com/iceboerg00.png?size=256"));
-        assert_eq!(url_of("larpcity/larp").as_deref(), Some("https://git.larpcity.xyz/larpcity.png"));
-        assert_eq!(url_of("larpcity/larpcity-neo").as_deref(), Some("https://git.larpcity.xyz/larpcity.png"));
+        assert_eq!(url_of("larpcity/larp").as_deref(), Some("https://github.com/larpcity.png?size=256"));
+        assert_eq!(url_of("larpcity/larpcity-neo").as_deref(), Some("https://github.com/larpcity.png?size=256"));
         assert_eq!(url_of("assets/img/efforts/suri.jpg").as_deref(), Some("https://portwatch-vi.xyz/assets/img/efforts/suri.jpg"));
         assert_eq!(url_of("codeberg.org/a/b").as_deref(), Some("https://codeberg.org/a.png"));
         assert!(url_of("evil.com/a/b").is_none());

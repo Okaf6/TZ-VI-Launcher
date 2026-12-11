@@ -54,8 +54,8 @@ pub struct Config {
     /// "series-s" or "series-x".
     #[serde(default = "series_s")]
     pub console: String,
-    /// "mnk", "xbox" or "ps".
-    #[serde(default = "mnk")]
+    /// "auto", "mnk", "xbox" or "ps".
+    #[serde(default = "auto_controls")]
     pub controls: String,
     #[serde(default)]
     pub selected: String,
@@ -99,8 +99,8 @@ pub(crate) fn known_theme(name: &str) -> bool {
             | "marquee" | "blueprint" | "carbon" | "pocket"
     )
 }
-fn mnk() -> String {
-    "mnk".into()
+fn auto_controls() -> String {
+    "auto".into()
 }
 fn violet() -> String {
     "violet".into()
@@ -111,7 +111,7 @@ fn no() -> bool {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { game_dir: String::new(), console: series_s(), controls: mnk(), selected: String::new(), minimize: false, accent: violet(), theme: night(), save_dir: String::new(), seen_notes: Vec::new(), notes_ready: false, overlay: crate::overlay::OverlayCfg::default() }
+        Config { game_dir: String::new(), console: series_s(), controls: auto_controls(), selected: String::new(), minimize: false, accent: violet(), theme: night(), save_dir: String::new(), seen_notes: Vec::new(), notes_ready: false, overlay: crate::overlay::OverlayCfg::default() }
     }
 }
 
@@ -197,7 +197,7 @@ pub fn set_choices(app: AppHandle, state: tauri::State<AppState>, choices: Choic
     if let Some(v) = choices.console.filter(|v| v == "series-s" || v == "series-x") {
         c.console = v;
     }
-    if let Some(v) = choices.controls.filter(|v| ["mnk", "xbox", "ps"].contains(&v.as_str())) {
+    if let Some(v) = choices.controls.filter(|v| ["auto", "mnk", "xbox", "ps"].contains(&v.as_str())) {
         c.controls = v;
     }
     if let Some(v) = choices.selected.filter(|v| v.is_empty() || install::valid_id(v)) {
@@ -261,6 +261,32 @@ pub(crate) fn split_args(line: &str) -> Vec<String> {
 
 pub fn is_larp(exe: &Path) -> bool {
     exe.file_stem().is_some_and(|s| s.to_string_lossy().to_ascii_lowercase().starts_with("larp"))
+}
+
+#[allow(dead_code)]
+fn is_vodka(exe: &Path) -> bool {
+    exe.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("vodka"))
+}
+
+/// Vodka ships `scripts\get-runtimes.ps1` and does not start without the Direct3D runtime
+/// (and the DLSS files it asks for). The script is the build's own: it checks each file
+/// and downloads only what is missing. A finished run is remembered so Play does not
+/// repeat it.
+fn ensure_runtimes(dir: &Path) -> Result<(), String> {
+    let script = dir.join("scripts").join("get-runtimes.ps1");
+    if !script.is_file() {
+        return Ok(());
+    }
+    let stamp = dir.join("runtimes.ok");
+    let core = dir.join("D3D12").join("D3D12Core.dll");
+    let script_m = std::fs::metadata(&script).and_then(|m| m.modified()).ok();
+    let stamp_m = std::fs::metadata(&stamp).and_then(|m| m.modified()).ok();
+    if core.is_file() && stamp_m.is_some_and(|t| script_m.is_none_or(|s| t >= s)) {
+        return Ok(());
+    }
+    crate::runtimes::install_listed(dir)?;
+    let _ = std::fs::write(&stamp, b"ok");
+    Ok(())
 }
 
 /// Video memory from the last `play.log` (`vram_mb=`), else a fresh look at the
@@ -329,6 +355,12 @@ fn play_now(app: AppHandle, state: &AppState, id: String, no_mods: bool) -> Resu
 fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<Status, String> {
     let id = id.to_owned();
     let mut install = install::load(&id).ok_or("this build is not installed")?;
+    // An install that remembered the build's own launcher (vodka-launcher.exe) is pointed
+    // at the port instead, once, before anything is started.
+    if install::foreign_launcher(&install.exe) {
+        install::survey(&mut install);
+        let _ = install::save(&install);
+    }
     let c = config();
     let game_exe = Path::new(&c.game_dir).join(TITLE_EXE);
     if c.game_dir.is_empty() || !game_exe.exists() {
@@ -344,7 +376,16 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
     let _ = crate::options::apply_pending(&id);
     // An 8 GB card with the title's full textures sits on a full stream pool,
     // and the shadow copies then crash. Keys the menu already set are kept.
-    if pkg.join("bin").join("larp.exe").is_file() && !install.repo.eq_ignore_ascii_case("larpcity/larpcity-neo") {
+    // Small-card easing for any PortWatch package that ships the title settings.ini
+    // (larp, vodka, forks). Neo keeps its own defaults until PortWatch lists a score.
+    let settings_ini = [
+        pkg.join("data").join("7952987A").join("settings.ini"),
+        pkg.join("settings.ini"),
+        app_dir.join("data").join("7952987A").join("settings.ini"),
+    ]
+    .into_iter()
+    .any(|p| p.is_file());
+    if settings_ini && !install.repo.eq_ignore_ascii_case("larpcity/larpcity-neo") {
         let (mb, nvidia) = card_vram(&pkg);
         if mb > 0 && mb < 11_776 {
             let _ = crate::options::ease_small_card(&id, nvidia);
@@ -382,6 +423,24 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
             if install.prefs.intro && install.has_intro {
                 cmd.arg("-Intro");
             }
+            // Script starters inherit env into the child exe (launch.ps1 → larp/vodka/…).
+            // Same LARP_* / controls / data folders as the direct-exe path, for every PortWatch build.
+            let script_bin = script.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| pkg.join("bin"));
+            let exe_for_env = [
+                script_bin.join("larp.exe"),
+                script_bin.join("vodka.exe"),
+                pkg.join("larp.exe"),
+                pkg.join("vodka.exe"),
+            ]
+            .into_iter()
+            .find(|p| p.is_file())
+            .or_else(|| {
+                install.exes.iter().map(|e| app_dir.join(e)).find(|p| p.is_file())
+            })
+            .unwrap_or_else(|| script_bin.join("larp.exe"));
+            let home = script_bin.clone();
+            ensure_runtimes(&home)?;
+            larp_env(&mut cmd, &exe_for_env, &pkg, &c.controls, &install.prefs);
             (cmd, logs.join("launcher.log"), logs.join("play.log"))
         }
         _ => {
@@ -397,19 +456,33 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
                 .map(|a| a.replace("{game_exe}", &game_exe.display().to_string()).replace("{game_dir}", &c.game_dir).replace("{console}", &console))
                 .collect();
             let args = crate::cli_help::with_console(&install, filled, &console);
+            let home = exe.parent().unwrap_or(app_dir.as_path());
+            ensure_runtimes(home)?;
             let mut cmd = Command::new(&exe);
             cmd.args(&args);
-            if is_larp(&exe) {
-                larp_env(&mut cmd, &exe, &app_dir, &c.controls);
-                if crate::mods::shvi_installed(&id) {
-                    cmd.env("LARP_SHVI", "1");
+            // Vodka-launcher puts --stream-budget / --card-budget before the trailing `--`.
+            // Builds that do not take those flags ignore unknown args poorly, so only add
+            // them when the filled line already uses the `run` form (every PortWatch larp fork).
+            if args.iter().any(|a| a == "run") {
+                if let Some(mb) = install.prefs.stream_budget {
+                    cmd.arg("--stream-budget").arg(mb.to_string());
+                }
+                if let Some(mb) = install.prefs.card_budget {
+                    cmd.arg("--card-budget").arg(mb.to_string());
                 }
             }
+            // Every PortWatch build that descends from VIctory / larp reads these. Builds that
+            // ignore them are unchanged. Data/cache sit on the package folder (app\, or the
+            // wrapper zip folder such as LarpNeo\) so Saves and Play share one place.
+            larp_env(&mut cmd, &exe, &pkg, &c.controls, &install.prefs);
             let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "build".into());
             let log = logs.join(format!("{stem}-{console}-{started}.log"));
             (cmd, log.clone(), log)
         }
     };
+    if crate::mods::shvi_installed(&id) {
+        cmd.env("LARP_SHVI", "1");
+    }
     let out = std::fs::File::create(&log).map_err(|e| e.to_string())?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
     let work = if install.launch == "script" { pkg.clone() } else { app_dir.clone() };
@@ -463,19 +536,142 @@ fn replacement_shaders(app_dir: &Path) -> Result<(), String> {
     Err("This build is missing its replacement shaders (bin\\shader-replace). LarpCity does not start without them. They come in the FULL release zip; shaders/replace in the repository is the source those files are built from.".into())
 }
 
-fn larp_env(cmd: &mut Command, exe: &Path, app_dir: &Path, controls: &str) {
+/// Store entitlements + engine launch env the same way vodka-launcher does.
+/// Every PortWatch build that reads a variable uses it; the rest ignore it.
+fn owned_env(cmd: &mut Command, prefs: &install::BuildPrefs) {
+    let mut ids = Vec::new();
+    if prefs.ultimate_edition {
+        ids.push("9PN4LLBR8RCH");
+    }
+    if prefs.vice_city_pack {
+        ids.push("9PLVSSH8849X");
+    }
+    if !ids.is_empty() {
+        cmd.env("LARP_OWNED", ids.join(","));
+    }
+}
+
+fn engine_env(cmd: &mut Command, bin: &Path, prefs: &install::BuildPrefs) {
+    owned_env(cmd, prefs);
+    let workers = prefs.subrender_workers.clamp(5, 8);
+    cmd.env("LARP_SUBRENDER_WORKERS", workers.to_string())
+        .env("LARP_LAZY_PIPELINES", if prefs.lazy_pipelines { "1" } else { "0" })
+        .env("LARP_ULTRAWIDE", if prefs.ultrawide { "1" } else { "0" });
+    if !prefs.async_compute {
+        cmd.env("LARP_ASYNC_COMPUTE", "0");
+    }
+    if !prefs.allow_tearing {
+        cmd.env("LARP_NO_TEARING", "1");
+    }
+    if prefs.vsync {
+        cmd.env("LARP_VSYNC", "1");
+    }
+    if prefs.weather_fix {
+        cmd.env("LARP_WEATHER_FIX", "1");
+    }
+    if let Some(bias) = prefs.mip_bias {
+        if bias.is_finite() {
+            cmd.env("LARP_MIP_BIAS", bias.to_string());
+        }
+    }
+    if let Some(mb) = prefs.kept_mips_mb {
+        cmd.env("LARP_KEPT_MIPS_MB", mb.to_string());
+    }
+    if let Some(gb) = prefs.dstorage_cache_gb {
+        cmd.env("LARP_DSTORAGE_CACHE_GB", gb.to_string());
+    }
+    // DualSense: vodka-launcher leaves these unset when on (auto while a PS pad is connected);
+    // sets 0 when off. `1` would force the PS5 rumble curve on Xbox pads.
+    if !prefs.ds_triggers {
+        cmd.env("LARP_DS_TRIGGERS", "0");
+    }
+    if !prefs.ds_haptics {
+        cmd.env("LARP_DS_HAPTICS", "0");
+    }
+    if matches!(prefs.ds_trigger_strength.as_str(), "strong" | "medium" | "weak" | "off") {
+        cmd.env("LARP_DS_TRIGGER_STRENGTH", &prefs.ds_trigger_strength);
+    }
+    if prefs.ds_lightbar != "dynamic" && !prefs.ds_lightbar.is_empty() {
+        cmd.env("LARP_DS_LIGHTBAR", &prefs.ds_lightbar);
+    }
+    let mfg = {
+        let custom = prefs.mfg_unlocker.trim();
+        if !custom.is_empty() {
+            let p = PathBuf::from(custom);
+            p.is_file().then_some(p)
+        } else {
+            let bundled = bin.join("mfg").join("MFGUnlocker.dll");
+            bundled.is_file().then_some(bundled)
+        }
+    };
+    if let Some(mfg) = mfg {
+        cmd.env("LARP_MFG_UNLOCKER", mfg);
+    }
+    let shaders = {
+        let custom = prefs.shader_replace.trim();
+        if !custom.is_empty() {
+            let p = PathBuf::from(custom);
+            p.is_dir().then_some(p)
+        } else {
+            [bin.join("shader-replace"), bin.parent().unwrap_or(bin).join("shader-replace")]
+                .into_iter()
+                .find(|p| p.is_dir())
+        }
+    };
+    if let Some(dir) = shaders {
+        cmd.env("LARP_SHADER_REPLACE", dir);
+    }
+}
+
+fn larp_env(cmd: &mut Command, exe: &Path, app_dir: &Path, controls: &str, prefs: &install::BuildPrefs) {
     let bin = exe.parent().unwrap_or(app_dir).to_path_buf();
     cmd.env("LARP_CACHE_DIR", app_dir.join("cache"))
         .env("LARP_DATA_DIR", app_dir.join("data"))
         .env("LARP_DISPLAY_MODE", "borderless")
         .env("LARP_PRELOAD_THREADS", "high");
-    for (var, folder) in [("LARP_DLSS_PATH", "dlss"), ("LARP_FSR_PATH", "fsr"), ("LARP_SHADER_REPLACE", "shader-replace")] {
+    for (var, folder) in [
+        ("LARP_DLSS_PATH", "dlss"),
+        ("LARP_FSR_PATH", "fsr"),
+        ("LARP_STREAMLINE_DIR", "streamline"),
+    ] {
         if bin.join(folder).is_dir() {
             cmd.env(var, bin.join(folder));
         }
     }
     if app_dir.join("controls.ini").exists() {
         cmd.env("LARP_CONTROLS_INI", app_dir.join("controls.ini"));
+    }
+    engine_env(cmd, &bin, prefs);
+
+    // Builds that ship SDL3.dll (vodka and forks): match vodka-launcher — keep SDL, bind
+    // LARP_MNK_BINDINGS, force SDL Xbox pads onto XInput (RawInput often lists them dead).
+    // LarpCity has no SDL3.dll and uses XInput + LARP_CONTROLS below.
+    let has_sdl = bin.join("SDL3.dll").is_file() || app_dir.join("SDL3.dll").is_file();
+    let bindings = [app_dir.join("bindings.ini"), bin.join("bindings.ini")]
+        .into_iter()
+        .find(|p| p.is_file());
+    if let Some(path) = &bindings {
+        let _ = set_bindings_mnk(path, true);
+        cmd.env("LARP_MNK_BINDINGS", path);
+    }
+    if has_sdl {
+        cmd.env("SDL_JOYSTICK_RAWINPUT", "0");
+        cmd.env("SDL_XINPUT_ENABLED", "1");
+        match controls {
+            "xbox" => {
+                cmd.env("LARP_PROMPTS", "xbox");
+            }
+            "ps" => {
+                cmd.env("LARP_PROMPTS", "playstation");
+            }
+            "mnk" => {
+                cmd.env("LARP_PROMPTS", "keys");
+            }
+            _ => {
+                cmd.env("LARP_PROMPTS", "auto");
+            }
+        }
+        return;
     }
     match controls {
         "xbox" => {
@@ -484,14 +680,51 @@ fn larp_env(cmd: &mut Command, exe: &Path, app_dir: &Path, controls: &str) {
         "ps" => {
             cmd.env("LARP_CONTROLS", "pad").env("LARP_PROMPTS", "playstation").env("LARP_DS_TRIGGERS", "1").env("LARP_KEYBOARD_DRIVING", "0");
         }
-        _ => {
+        "mnk" => {
             cmd.env("LARP_CONTROLS", "mnk")
                 .env("LARP_PROMPTS", "keys")
                 .env("LARP_MOUSE_CAMERA", "direct")
                 .env("LARP_KEYBOARD_DRIVING", "1")
                 .env("LARP_VEHICLE_AUTO_CENTER", "0");
         }
+        _ => {
+            cmd.env("LARP_CONTROLS", "auto")
+                .env("LARP_MOUSE_CAMERA", "direct");
+        }
     }
+}
+
+/// Vodka reads `Enabled` in `bindings.ini`. Off = pad only (mouse does not steal).
+fn set_bindings_mnk(path: &Path, on: bool) -> Result<(), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let want = if on { "1" } else { "0" };
+    let mut replaced = false;
+    let mut out = String::with_capacity(text.len() + 16);
+    for line in text.lines() {
+        let bare = line.split('#').next().unwrap_or("").trim();
+        if let Some((k, _)) = bare.split_once('=') {
+            if k.trim().eq_ignore_ascii_case("Enabled") {
+                out.push_str("Enabled = ");
+                out.push_str(want);
+                out.push_str("\r\n");
+                replaced = true;
+                continue;
+            }
+        }
+        out.push_str(line);
+        out.push_str("\r\n");
+    }
+    if !replaced {
+        let insert = format!("Enabled = {want}\r\n");
+        if let Some(i) = out.find(|c: char| c == '\n') {
+            out.insert_str(i + 1, &insert);
+        } else {
+            out.insert_str(0, &insert);
+        }
+    }
+    let tmp = path.with_extension("ini.new");
+    std::fs::write(&tmp, out).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
 /// Waits for the game to end (or for Stop), then records the session.
@@ -631,8 +864,8 @@ pub fn run_script(id: String, script: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// larp's `nv-profile --mb N`: the NVIDIA driver's shader heap for this program (against
-/// 0x887A0005). Windows asks for Administrator itself.
+/// NVIDIA driver shader-heap profile. Larp: `nv-profile --mb N`. Vodka: `nvprofile`.
+/// Windows asks for Administrator itself.
 #[tauri::command]
 pub fn nv_profile(id: String, mb: u32) -> Result<(), String> {
     if ![1024, 2048].contains(&mb) {
@@ -640,18 +873,22 @@ pub fn nv_profile(id: String, mb: u32) -> Result<(), String> {
     }
     let install = install::load(&id).ok_or("not installed")?;
     let exe = build_dir(&id).join("app").join(&install.exe);
-    if !is_larp(&exe) {
-        return Err("only larp builds have nv-profile".into());
-    }
+    let stem = exe.file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let args = if is_larp(&exe) {
+        format!("'nv-profile','--mb','{mb}'")
+    } else if stem.contains("vodka") {
+        "'nvprofile'".to_owned()
+    } else {
+        return Err("this build has no NVIDIA profile command".into());
+    };
     Command::new(powershell())
         .args([
             "-NoProfile",
             "-NonInteractive",
             "-Command",
-            "Start-Process -FilePath $env:LAUNCH_EXE -ArgumentList 'nv-profile','--mb',$env:LAUNCH_MB -Verb RunAs -Wait",
+            &format!("Start-Process -FilePath $env:LAUNCH_EXE -ArgumentList {args} -Verb RunAs -Wait"),
         ])
         .env("LAUNCH_EXE", &exe)
-        .env("LAUNCH_MB", mb.to_string())
         .stdin(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()

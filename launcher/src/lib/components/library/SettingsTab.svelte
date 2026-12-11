@@ -1,15 +1,17 @@
 <script lang="ts">
-  import { RotateCcw, Play, ChevronDown } from "@lucide/svelte";
+  import { RotateCcw, Play, ChevronDown, Download, Upload } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
   import { toasts } from "$lib/stores/toast.svelte";
-  import type { BuildOption, BuildPrefs, CliView, Install, LaunchMode } from "$lib/types";
+  import { dateTimeOfEpoch } from "$lib/services/format";
+  import type { BuildOption, BuildPrefs, CliView, Install, LaunchMode, SettingsPack } from "$lib/types";
   import { settingLabel as label } from "$lib/services/settingNames";
   import PictureSettings from "$lib/components/library/PictureSettings.svelte";
   import Select from "$lib/components/ui/Select.svelte";
   import Switch from "$lib/components/ui/Switch.svelte";
   import Segmented from "$lib/components/ui/Segmented.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import SavedCard from "$lib/components/saves/SavedCard.svelte";
 
   interface Props {
     inst: Install;
@@ -22,7 +24,81 @@
   let args = $state("");
   let showAdvanced = $state(false);
   let open = $state<Record<string, boolean>>({});
+  let packName = $state("");
+  let packs = $state<SettingsPack[]>([]);
+  let packing = $state(false);
   const running = $derived(app.running === inst.id);
+  /** Prefs with Vodka-launcher defaults when an older install.json omits a field. */
+  const p = $derived({
+    ...inst.prefs,
+    ultimate_edition: !!inst.prefs.ultimate_edition,
+    vice_city_pack: !!inst.prefs.vice_city_pack,
+    async_compute: inst.prefs.async_compute !== false,
+    lazy_pipelines: !!inst.prefs.lazy_pipelines,
+    subrender_workers: inst.prefs.subrender_workers ?? 8,
+    mip_bias: inst.prefs.mip_bias ?? null,
+    stream_budget: inst.prefs.stream_budget ?? null,
+    card_budget: inst.prefs.card_budget ?? null,
+    kept_mips_mb: inst.prefs.kept_mips_mb ?? null,
+    dstorage_cache_gb: inst.prefs.dstorage_cache_gb ?? null,
+    ultrawide: !!inst.prefs.ultrawide,
+    allow_tearing: inst.prefs.allow_tearing !== false,
+    vsync: !!inst.prefs.vsync,
+    weather_fix: !!inst.prefs.weather_fix,
+    ds_triggers: inst.prefs.ds_triggers !== false,
+    ds_haptics: inst.prefs.ds_haptics !== false,
+    ds_trigger_strength: inst.prefs.ds_trigger_strength || "strong",
+    ds_lightbar: inst.prefs.ds_lightbar || "dynamic",
+    mfg_unlocker: inst.prefs.mfg_unlocker ?? "",
+    shader_replace: inst.prefs.shader_replace ?? "",
+  });
+
+  async function refreshPacks() {
+    const list = await api.settingsPacks().catch(() => null);
+    if (list) packs = list;
+  }
+
+  $effect(() => {
+    void inst.id;
+    void refreshPacks();
+  });
+
+  async function savePack() {
+    packing = true;
+    const list = await app.run(() => api.saveSettingsPack(packName.trim()));
+    packing = false;
+    if (list) {
+      packs = list;
+      toasts.show(`Saved ${packName.trim()}.`, "ok");
+    }
+  }
+
+  async function loadPack(name: string) {
+    const applied = await app.run(() => api.loadSettingsPack(name));
+    if (!applied) return;
+    app.apply(applied.status);
+    await app.refreshInstalls();
+    toasts.show(applied.note, "ok");
+  }
+
+  async function exportPack() {
+    const wrote = await app.run(() => api.exportSettingsPack(packName.trim() || packs[0]?.name || ""));
+    if (wrote) toasts.show("Settings file saved. Another launcher can import it.", "ok");
+  }
+
+  async function importPack() {
+    const applied = await app.run(() => api.importSettingsPack());
+    if (!applied) return;
+    app.apply(applied.status);
+    await app.refreshInstalls();
+    await refreshPacks();
+    toasts.show(applied.note, "ok");
+  }
+
+  async function deletePack(name: string) {
+    const list = await app.run(() => api.deleteSettingsPack(name));
+    if (list) packs = list;
+  }
 
   $effect(() => {
     const id = inst.id;
@@ -87,7 +163,7 @@
         launch: change.launch ?? inst.launch,
         exe: change.exe ?? inst.exe,
         args: change.args ?? inst.args,
-        prefs: { ...inst.prefs, ...change.prefs },
+        prefs: { ...p, ...change.prefs },
       }),
     );
     if (i) app.replaceInstall(i);
@@ -212,6 +288,271 @@
     </div>
   </section>
 
+  <section>
+    <h3 class="eyebrow">Overrides &amp; entitlements</h3>
+    <p class="mt-1 mb-3 text-xs text-muted">Same flags Vodka's launcher sets. Every PortWatch build that reads them uses them; the rest ignore them.</p>
+    <div class="panel flex flex-col divide-y divide-line p-0!">
+      <div class={row}>
+        <div>
+          <p class="font-medium">Ultimate Edition</p>
+          <p class="mt-0.5 text-xs text-muted">Owned add-on entitlement · 9PN4LLBR8RCH → <code class="font-mono">LARP_OWNED</code></p>
+        </div>
+        <Switch label="Ultimate Edition" checked={!!p.ultimate_edition} onChange={(v) => void saveLaunch({ prefs: { ultimate_edition: v } })} />
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">Vice City Pack</p>
+          <p class="mt-0.5 text-xs text-muted">Owned add-on entitlement · 9PLVSSH8849X → <code class="font-mono">LARP_OWNED</code></p>
+        </div>
+        <Switch label="Vice City Pack" checked={!!p.vice_city_pack} onChange={(v) => void saveLaunch({ prefs: { vice_city_pack: v } })} />
+      </div>
+      <div class={row}>
+        <div class="min-w-0">
+          <p class="font-medium">Custom MFG-Unlocker DLL</p>
+          <p class="mt-0.5 text-xs text-muted">Optional override. Leave blank for built-in <code class="font-mono">mfg/MFGUnlocker.dll</code>.</p>
+        </div>
+        <input
+          value={p.mfg_unlocker ?? ""}
+          placeholder="Auto · uses built-in mfg/MFGUnlocker.dll"
+          disabled={running}
+          onchange={(e) => void saveLaunch({ prefs: { mfg_unlocker: e.currentTarget.value.trim() } })}
+          class="h-8 w-72 max-w-full rounded-md border border-line bg-surface-2 px-2.5 text-[13px] outline-none focus:border-accent disabled:opacity-50"
+        />
+      </div>
+      <div class={row}>
+        <div class="min-w-0">
+          <p class="font-medium">Shader replacements folder</p>
+          <p class="mt-0.5 text-xs text-muted">Leave blank to use the build's own <code class="font-mono">shader-replace/</code>.</p>
+        </div>
+        <input
+          value={p.shader_replace ?? ""}
+          placeholder="Leave blank to use bundled shader-replace/"
+          disabled={running}
+          onchange={(e) => void saveLaunch({ prefs: { shader_replace: e.currentTarget.value.trim() } })}
+          class="h-8 w-72 max-w-full rounded-md border border-line bg-surface-2 px-2.5 text-[13px] outline-none focus:border-accent disabled:opacity-50"
+        />
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h3 class="eyebrow">Engine &amp; performance</h3>
+    <p class="mt-1 mb-3 text-xs text-muted">Launch-time <code class="font-mono">LARP_*</code> switches (Vodka Advanced). Safe defaults match Vodka's launcher.</p>
+    <div class="panel flex flex-col divide-y divide-line p-0!">
+      <div class={row}>
+        <div>
+          <p class="font-medium">Async compute queue</p>
+          <p class="mt-0.5 text-xs text-muted">Dedicated D3D12 compute queue for higher 1% lows. Turn off if you see GPU device-removed crashes.</p>
+        </div>
+        <Switch label="Async compute" checked={p.async_compute !== false} onChange={(v) => void saveLaunch({ prefs: { async_compute: v } })} />
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">Lazy pipeline compilation</p>
+          <p class="mt-0.5 text-xs text-muted">Developer shortcut. Keep off to avoid long single-thread freezes in-world.</p>
+        </div>
+        <Switch label="Lazy pipelines" checked={!!p.lazy_pipelines} onChange={(v) => void saveLaunch({ prefs: { lazy_pipelines: v } })} />
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">Subrender workers</p>
+          <p class="mt-0.5 text-xs text-muted">Command recording threads (5–8).</p>
+        </div>
+        <Select
+          class="w-28"
+          label="Subrender workers"
+          value={String(p.subrender_workers ?? 8)}
+          options={[5, 6, 7, 8].map((n) => ({ value: String(n), label: String(n) }))}
+          onChange={(v) => void saveLaunch({ prefs: { subrender_workers: Number(v) } })}
+        />
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">Texture mip bias</p>
+          <p class="mt-0.5 text-xs text-muted">Negative values sharpen. Leave empty for Auto.</p>
+        </div>
+        <input
+          value={p.mip_bias == null ? "" : String(p.mip_bias)}
+          placeholder="Auto"
+          disabled={running}
+          onchange={(e) => {
+            const t = e.currentTarget.value.trim();
+            const n = t === "" ? null : Number(t);
+            void saveLaunch({ prefs: { mip_bias: n != null && Number.isFinite(n) ? n : null } });
+          }}
+          class="h-8 w-28 rounded-md border border-line bg-surface-2 px-2.5 text-[13px] outline-none focus:border-accent disabled:opacity-50"
+        />
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">Stream budget</p>
+          <p class="mt-0.5 text-xs text-muted">Caps texture/geometry streaming the title asks for (MB). Empty = Default.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <input
+            value={p.stream_budget == null ? "" : String(p.stream_budget)}
+            placeholder="Default"
+            disabled={running}
+            onchange={(e) => {
+              const t = e.currentTarget.value.trim();
+              const n = t === "" ? null : Math.max(1, Math.floor(Number(t)));
+              void saveLaunch({ prefs: { stream_budget: n != null && Number.isFinite(n) ? n : null } });
+            }}
+            class="h-8 w-28 rounded-md border border-line bg-surface-2 px-2.5 text-[13px] outline-none focus:border-accent disabled:opacity-50"
+          />
+          <span class="text-xs text-muted">MB</span>
+        </div>
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">Card VRAM budget</p>
+          <p class="mt-0.5 text-xs text-muted">Caps the layer's VRAM budget (MB). Empty = Default.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <input
+            value={p.card_budget == null ? "" : String(p.card_budget)}
+            placeholder="Default"
+            disabled={running}
+            onchange={(e) => {
+              const t = e.currentTarget.value.trim();
+              const n = t === "" ? null : Math.max(1, Math.floor(Number(t)));
+              void saveLaunch({ prefs: { card_budget: n != null && Number.isFinite(n) ? n : null } });
+            }}
+            class="h-8 w-28 rounded-md border border-line bg-surface-2 px-2.5 text-[13px] outline-none focus:border-accent disabled:opacity-50"
+          />
+          <span class="text-xs text-muted">MB</span>
+        </div>
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">Texture retention cache</p>
+          <p class="mt-0.5 text-xs text-muted"><code class="font-mono">LARP_KEPT_MIPS_MB</code>. Empty = Auto (128–512). Big cards can use 1024–2048.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <input
+            value={p.kept_mips_mb == null ? "" : String(p.kept_mips_mb)}
+            placeholder="Auto"
+            disabled={running}
+            onchange={(e) => {
+              const t = e.currentTarget.value.trim();
+              const n = t === "" ? null : Math.max(1, Math.floor(Number(t)));
+              void saveLaunch({ prefs: { kept_mips_mb: n != null && Number.isFinite(n) ? n : null } });
+            }}
+            class="h-8 w-28 rounded-md border border-line bg-surface-2 px-2.5 text-[13px] outline-none focus:border-accent disabled:opacity-50"
+          />
+          <span class="text-xs text-muted">MiB</span>
+        </div>
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">DirectStorage cache cap</p>
+          <p class="mt-0.5 text-xs text-muted">Maximum decoded data kept in the DirectStorage disk cache.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <input
+            value={p.dstorage_cache_gb == null ? "" : String(p.dstorage_cache_gb)}
+            placeholder="256"
+            disabled={running}
+            onchange={(e) => {
+              const t = e.currentTarget.value.trim();
+              const n = t === "" ? null : Math.max(0, Math.floor(Number(t)));
+              void saveLaunch({ prefs: { dstorage_cache_gb: n != null && Number.isFinite(n) ? n : null } });
+            }}
+            class="h-8 w-28 rounded-md border border-line bg-surface-2 px-2.5 text-[13px] outline-none focus:border-accent disabled:opacity-50"
+          />
+          <span class="text-xs text-muted">GB</span>
+        </div>
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">Ultrawide</p>
+          <p class="mt-0.5 text-xs text-muted">Play at the monitor's own shape (<code class="font-mono">LARP_ULTRAWIDE</code>).</p>
+        </div>
+        <Switch label="Ultrawide" checked={!!p.ultrawide} onChange={(v) => void saveLaunch({ prefs: { ultrawide: v } })} />
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">Allow tearing</p>
+          <p class="mt-0.5 text-xs text-muted">Off sets <code class="font-mono">LARP_NO_TEARING=1</code>.</p>
+        </div>
+        <Switch label="Allow tearing" checked={p.allow_tearing !== false} onChange={(v) => void saveLaunch({ prefs: { allow_tearing: v } })} />
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">VSync</p>
+          <p class="mt-0.5 text-xs text-muted">Force vsync (<code class="font-mono">LARP_VSYNC=1</code>).</p>
+        </div>
+        <Switch label="VSync" checked={!!p.vsync} onChange={(v) => void saveLaunch({ prefs: { vsync: v } })} />
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">Weather fix</p>
+          <p class="mt-0.5 text-xs text-muted"><code class="font-mono">LARP_WEATHER_FIX=1</code> when on.</p>
+        </div>
+        <Switch label="Weather fix" checked={!!p.weather_fix} onChange={(v) => void saveLaunch({ prefs: { weather_fix: v } })} />
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h3 class="eyebrow">DualSense</h3>
+    <p class="mt-1 mb-3 text-xs text-muted">PlayStation pad features. Off by default for Xbox pads so rumble/triggers stay stock (same as Vodka's launcher).</p>
+    <div class="panel flex flex-col divide-y divide-line p-0!">
+      <div class={row}>
+        <div>
+          <p class="font-medium">Adaptive triggers</p>
+          <p class="mt-0.5 text-xs text-muted">Game PS5 trigger effects on L2/R2 over USB and Bluetooth.</p>
+        </div>
+        <Switch label="Adaptive triggers" checked={p.ds_triggers !== false} onChange={(v) => void saveLaunch({ prefs: { ds_triggers: v } })} />
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">Trigger strength</p>
+          <p class="mt-0.5 text-xs text-muted">How stiff the adaptive triggers feel.</p>
+        </div>
+        <Select
+          class="w-40"
+          label="Trigger strength"
+          value={p.ds_trigger_strength || "strong"}
+          options={[
+            { value: "strong", label: "Strong (PS5)" },
+            { value: "medium", label: "Medium" },
+            { value: "weak", label: "Weak" },
+            { value: "off", label: "Off" },
+          ]}
+          onChange={(v) => void saveLaunch({ prefs: { ds_trigger_strength: v } })}
+        />
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">Light bar</p>
+          <p class="mt-0.5 text-xs text-muted">Dynamic follows the game (e.g. police lights).</p>
+        </div>
+        <Select
+          class="w-40"
+          label="Light bar"
+          value={p.ds_lightbar || "dynamic"}
+          options={[
+            { value: "dynamic", label: "Dynamic (game)" },
+            { value: "blue", label: "Blue" },
+            { value: "red", label: "Red" },
+            { value: "green", label: "Green" },
+            { value: "white", label: "White" },
+            { value: "off", label: "Off" },
+          ]}
+          onChange={(v) => void saveLaunch({ prefs: { ds_lightbar: v } })}
+        />
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">USB haptics</p>
+          <p class="mt-0.5 text-xs text-muted">Pad actuators over USB. Controller speaker stays silent.</p>
+        </div>
+        <Switch label="USB haptics" checked={p.ds_haptics !== false} onChange={(v) => void saveLaunch({ prefs: { ds_haptics: v } })} />
+      </div>
+    </div>
+  </section>
+
   {#if inst.launch !== "script" && cli && cli.flags.length}
     <section>
       <h3 class="eyebrow">What this build accepts</h3>
@@ -277,6 +618,39 @@
   {/if}
 
   <PictureSettings {inst} />
+
+  <section data-jump="build-setups">
+    <h3 class="eyebrow">Setups</h3>
+    <p class="mt-1 mb-3 text-xs text-muted">
+      Save this build's start, options and picture (and the launcher accent / console) under a name. Load one to put those settings back. The game folder stays on this PC.
+    </p>
+    <div class="panel flex flex-col divide-y divide-line p-0!">
+      <div class="flex flex-wrap items-center gap-2 px-5 py-4">
+        <label class="field w-56">
+          <input bind:value={packName} placeholder="Setup name" maxlength="48" class="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint" />
+        </label>
+        <Button variant="primary" busy={packing} disabled={!packName.trim()} onclick={() => void savePack()}>Save</Button>
+        <Button variant="secondary" onclick={() => void exportPack()}><Download class="size-3.5" />Export</Button>
+        <Button variant="secondary" onclick={() => void importPack()}><Upload class="size-3.5" />Import</Button>
+      </div>
+    </div>
+    {#if packs.length}
+      <div class="mt-3 grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
+        {#each packs as pack (pack.name)}
+          <SavedCard
+            title={pack.name}
+            meta="{dateTimeOfEpoch(pack.saved)} · {pack.builds} {pack.builds === 1 ? 'build' : 'builds'}"
+            primary="Load"
+            onPrimary={() => void loadPack(pack.name)}
+            onOpen={() => void app.run(() => api.openSaves(null, `setup:${pack.name}`))}
+            onRemove={() => void deletePack(pack.name)}
+          />
+        {/each}
+      </div>
+    {:else}
+      <p class="mt-3 text-sm text-muted">No saved setups yet. Name one above and press Save.</p>
+    {/if}
+  </section>
 
   {#if tools.length}
     <section>

@@ -3,12 +3,12 @@
   // Everything is matched here, on the PC: nothing is sent anywhere.
   import { Dialog } from "bits-ui";
   import {
-    Search, CornerDownLeft, Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, Save, Radar, Info, LifeBuoy, HardDrive, Boxes, PowerOff, Sparkles, SlidersHorizontal, Keyboard, FolderOpen, Gamepad2, Palette,
+    Search, CornerDownLeft, Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, Save, Radar, Info, LifeBuoy, HardDrive, Boxes, PowerOff, Sparkles, SlidersHorizontal, Keyboard, FolderOpen, Gamepad2, Palette, CircleHelp,
   } from "@lucide/svelte";
   import type { Component } from "svelte";
   import { api } from "$lib/api/commands";
   import { app, type Route } from "$lib/stores/app.svelte";
-  import { isLarp } from "$lib/services/builds";
+  import { hasControls, isLarp } from "$lib/services/builds";
   import type { SaveInfo } from "$lib/types";
 
   interface Item {
@@ -41,6 +41,7 @@
     { route: "disk", title: "Disk usage", icon: HardDrive, words: "space storage size clean cache free" },
     { route: "settings", title: "Settings", icon: Settings, words: "options preferences" },
     { route: "themes", title: "Themes", icon: Palette, words: "theme colour color look layout night paper harbor" },
+    { route: "help", title: "Help", icon: CircleHelp, words: "controller pad xbox turtle beach ghost xinput joy stick fix faq" },
     { route: "about", title: "About", icon: Info, words: "version credits" },
   ];
 
@@ -57,8 +58,9 @@
     for (const i of app.installs) {
       out.push({ id: `build-${i.id}`, title: i.name, hint: `${i.version} · build`, group: "Builds", icon: Boxes, words: `${i.repo} build open`, run: () => app.openBuild(i.id) });
       out.push({ id: `build-${i.id}-settings`, title: `${i.name} · Settings`, hint: "Build tab", group: "Builds", icon: SlidersHorizontal, words: "picture graphics options launch", run: () => app.openBuild(i.id, "settings") });
+      out.push({ id: `build-${i.id}-setup`, title: `${i.name} · PC Setup`, hint: "Build tab", group: "Builds", icon: SlidersHorizontal, words: "pc setup driver vram hags pagefile gpu", run: () => app.openBuild(i.id, "setup") });
       out.push({ id: `build-${i.id}-mods`, title: `${i.name} · Mods`, hint: "Build tab", group: "Builds", icon: Puzzle, words: "mod profiles", run: () => app.openBuild(i.id, "mods") });
-      if (isLarp(i)) out.push({ id: `build-${i.id}-controls`, title: `${i.name} · Controls`, hint: "Build tab", group: "Builds", icon: Keyboard, words: "keys key bindings keyboard mouse", run: () => app.openBuild(i.id, "controls") });
+      if (hasControls(i) || isLarp(i)) out.push({ id: `build-${i.id}-controls`, title: `${i.name} · Controls`, hint: "Build tab", group: "Builds", icon: Keyboard, words: "keys key bindings keyboard mouse", run: () => app.openBuild(i.id, "controls") });
       out.push({ id: `play-${i.id}`, title: `Play ${i.name}`, hint: app.running ? "A game is running" : "Start", group: "Actions", icon: Gamepad2, words: "start launch run", run: () => void app.play(i.id) });
       out.push({ id: `nomods-${i.id}`, title: `Play ${i.name} without mods`, hint: "Start", group: "Actions", icon: PowerOff, words: "vanilla no mods start", run: () => void app.play(i.id, true) });
       out.push({ id: `notes-${i.id}`, title: `${i.name} release notes`, hint: "Changelog", group: "Actions", icon: Sparkles, words: "changelog whats new", run: () => void app.showNotes(i.id) });

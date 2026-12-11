@@ -1,67 +1,17 @@
 <script lang="ts">
-  import { FolderOpen, ExternalLink, CircleCheck, TriangleAlert, Download, Upload, Settings } from "@lucide/svelte";
+  import { FolderOpen, ExternalLink, CircleCheck, TriangleAlert, Settings } from "@lucide/svelte";
   import { api, type Choices } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
   import { system } from "$lib/stores/system.svelte";
   import { toasts } from "$lib/stores/toast.svelte";
-  import { dateOf, dateTimeOfEpoch } from "$lib/services/format";
-  import type { ConsoleKind, Controls, OverlayCfg, SettingsPack } from "$lib/types";
+  import { dateOf } from "$lib/services/format";
+  import type { ConsoleKind, Controls, OverlayCfg } from "$lib/types";
   import Button from "$lib/components/ui/Button.svelte";
-  import SavedCard from "$lib/components/saves/SavedCard.svelte";
   import Segmented from "$lib/components/ui/Segmented.svelte";
   import Switch from "$lib/components/ui/Switch.svelte";
 
   const c = $derived(app.status?.config);
   let checking = $state(false);
-  let packName = $state("");
-  let packs = $state<SettingsPack[]>([]);
-  let packing = $state(false);
-
-  async function refreshPacks() {
-    const list = await api.settingsPacks().catch(() => null);
-    if (list) packs = list;
-  }
-
-  $effect(() => {
-    void refreshPacks();
-  });
-
-  async function savePack() {
-    packing = true;
-    const list = await app.run(() => api.saveSettingsPack(packName.trim()));
-    packing = false;
-    if (list) {
-      packs = list;
-      toasts.show(`Saved ${packName.trim()}.`, "ok");
-    }
-  }
-
-  async function loadPack(name: string) {
-    const applied = await app.run(() => api.loadSettingsPack(name));
-    if (!applied) return;
-    app.apply(applied.status);
-    await app.refreshInstalls();
-    toasts.show(applied.note, "ok");
-  }
-
-  async function exportPack() {
-    const wrote = await app.run(() => api.exportSettingsPack(packName.trim()));
-    if (wrote) toasts.show("Settings file saved. Another launcher can import it.", "ok");
-  }
-
-  async function importPack() {
-    const applied = await app.run(() => api.importSettingsPack());
-    if (!applied) return;
-    app.apply(applied.status);
-    await app.refreshInstalls();
-    await refreshPacks();
-    toasts.show(applied.note, "ok");
-  }
-
-  async function deletePack(name: string) {
-    const list = await app.run(() => api.deleteSettingsPack(name));
-    if (list) packs = list;
-  }
 
   async function save(choices: Choices) {
     const s = await app.run(() => api.setChoices(choices));
@@ -161,12 +111,13 @@
       <div class={row}>
         <div>
           <p class="font-medium">Controls</p>
-          <p class="text-xs text-muted">The button prompts the game shows, for builds that read it.</p>
+          <p class="text-xs text-muted">Button prompts. On Vodka the pad uses its own hybrid mouse+pad path (same as Vodka's launcher). On Larp, Xbox / PlayStation force pad mode.</p>
         </div>
         <Segmented
           label="Controls"
           value={c.controls}
           options={[
+            { value: "auto" as Controls, label: "Auto" },
             { value: "mnk" as Controls, label: "Keyboard" },
             { value: "xbox" as Controls, label: "Xbox" },
             { value: "ps" as Controls, label: "PlayStation" },
@@ -177,38 +128,9 @@
     </div>
 
     <h3 class="mb-3 eyebrow" data-jump="settings-setups">Setups</h3>
-    <div class="mb-8 panel flex flex-col divide-y divide-line p-0!">
-      <div class="px-4 py-3.5">
-        <p class="font-medium">Save, load, or share</p>
-        <p class="mt-1 max-w-2xl text-xs text-muted">
-          A setup keeps the accent, the console picture, the controls, and every installed build's start, options and picture settings. The game folder stays on this PC. Export a file for someone else: their launcher applies it to the builds they have.
-        </p>
-        <div class="mt-3 flex flex-wrap items-center gap-2">
-          <label class="field w-56">
-            <input bind:value={packName} placeholder="Setup name" maxlength="48" class="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint" />
-          </label>
-          <Button variant="primary" busy={packing} disabled={!packName.trim()} onclick={() => void savePack()}>Save</Button>
-          <Button variant="secondary" onclick={() => void exportPack()}><Download class="size-3.5" />Export</Button>
-          <Button variant="secondary" onclick={() => void importPack()}><Upload class="size-3.5" />Import</Button>
-        </div>
-      </div>
+    <div class="mb-8 panel px-4 py-3.5 text-sm text-muted">
+      Named setups (like a build's start, options and picture) live on each build's <button type="button" class="text-accent-strong hover:underline" onclick={() => app.openBuild(app.selected?.id ?? app.installs[0]?.id ?? "", "settings")}>Settings</button> tab now, next to that build's other choices.
     </div>
-    {#if packs.length}
-      <div class="mb-8 grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
-        {#each packs as pack (pack.name)}
-          <SavedCard
-            title={pack.name}
-            meta="{dateTimeOfEpoch(pack.saved)} · {pack.builds} {pack.builds === 1 ? 'build' : 'builds'}"
-            primary="Load"
-            onPrimary={() => void loadPack(pack.name)}
-            onOpen={() => void app.run(() => api.openSaves(null, `setup:${pack.name}`))}
-            onRemove={() => void deletePack(pack.name)}
-          />
-        {/each}
-      </div>
-    {:else}
-      <p class="mb-8 text-sm text-muted">No saved setups yet.</p>
-    {/if}
 
     <h3 class="mb-3 eyebrow" data-jump="settings-source">Building from source</h3>
     <div class="mb-8 panel flex flex-col divide-y divide-line p-0!">

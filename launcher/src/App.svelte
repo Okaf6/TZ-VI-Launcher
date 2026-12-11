@@ -18,6 +18,7 @@
   import SettingsPage from "./pages/SettingsPage.svelte";
   import ThemesPage from "./pages/ThemesPage.svelte";
   import AboutPage from "./pages/AboutPage.svelte";
+  import HelpPage from "./pages/HelpPage.svelte";
   import CrashPage from "./pages/CrashPage.svelte";
   import WhatsNew from "$lib/components/WhatsNew.svelte";
   import QuickJump from "$lib/components/QuickJump.svelte";
@@ -80,6 +81,7 @@
             {:else if app.route === "system"}<SystemPage />
             {:else if app.route === "portwatch"}<PortWatchPage />
             {:else if app.route === "about"}<AboutPage />
+            {:else if app.route === "help"}<HelpPage />
             {:else if app.route === "crash"}<CrashPage />
             {:else if app.route === "disk"}<DiskPage />
             {:else if app.route === "themes"}<ThemesPage />

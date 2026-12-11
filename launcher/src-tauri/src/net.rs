@@ -1,6 +1,6 @@
-//! Reading the web: PortWatch's public stats, GitHub's public release and
-//! repository pages, and LarpCity's own forge (git.larpcity.xyz) now that its
-//! GitHub account is no longer updated. Everything goes through Windows' own
+//! Reading the web: PortWatch's public stats and GitHub's public release and
+//! repository pages. LarpCity publishes on GitHub again. A name written as
+//! `git.larpcity.xyz/larpcity/larp` is read as `larpcity/larp`. Everything goes through Windows' own
 //! `curl.exe`, and every answer is kept in the launcher's cache folder, so a
 //! page that is opened again asks nothing. Nothing about this PC is sent.
 
@@ -186,14 +186,16 @@ fn trim_release(r: &Value) -> Value {
     })
 }
 
-/// LarpCity's forge. The GitHub account that used to publish these builds is
-/// suspended, so releases and source for `larpcity/…` are read from here.
+/// LarpCity's forge. Releases are on GitHub again (`larpcity/larp`, `larpcity/larpcity-neo`).
+/// Kept so a repository that is still only on the forge can be named here.
 pub const LARPCITY: &str = "https://git.larpcity.xyz";
 
 /// The forge that publishes this repository, when it is not GitHub.
+/// LarpCity moved back to GitHub, so a `larpcity/…` name is read from there.
+/// `git.larpcity.xyz/larpcity/larp` is still accepted: `repo_name` turns it into `larpcity/larp`.
 pub fn forge_of(repo: &str) -> Option<&'static str> {
-    let repo = repo_name(repo);
-    (repo.to_ascii_lowercase().starts_with("larpcity/") && valid_repo(&repo)).then_some(LARPCITY)
+    let _ = repo_name(repo);
+    None
 }
 
 /// Where a release file for this repository is allowed to come from.
@@ -232,6 +234,7 @@ fn sum_of(text: &str, name: &str) -> Option<String> {
 }
 
 /// One LarpCity repository, in the same shape as `github`.
+#[allow(dead_code)]
 fn forgejo(repo: &str, force: bool) -> Value {
     let host = LARPCITY;
     let repo = repo_name(repo);
@@ -496,14 +499,15 @@ mod tests {
 
     #[test]
     fn larpcity_is_the_forge() {
-        assert_eq!(forge_of("larpcity/larp"), Some(LARPCITY));
-        assert_eq!(forge_of("LarpCity/LarpCity-Neo"), Some(LARPCITY));
-        assert_eq!(forge_of("git.larpcity.xyz/larpcity/larp"), Some(LARPCITY));
-        assert_eq!(forge_of("https://git.larpcity.xyz/larpcity/larp"), Some(LARPCITY));
+        assert_eq!(forge_of("larpcity/larp"), None);
+        assert_eq!(forge_of("LarpCity/LarpCity-Neo"), None);
+        assert_eq!(forge_of("git.larpcity.xyz/larpcity/larp"), None);
+        assert_eq!(repo_name("git.larpcity.xyz/larpcity/larp"), "larpcity/larp");
+        assert_eq!(repo_name("https://git.larpcity.xyz/larpcity/larp"), "larpcity/larp");
         assert_eq!(forge_of("Okaf6/TZ-VI-Launcher"), None);
-        assert_eq!(release_prefix("git.larpcity.xyz/larpcity/larp"), "https://git.larpcity.xyz/larpcity/larp/releases/download/");
-        assert_eq!(release_prefix("larpcity/larp"), "https://git.larpcity.xyz/larpcity/larp/releases/download/");
-        assert_eq!(source_zip("larpcity/larpcity-neo", "main"), "https://git.larpcity.xyz/larpcity/larpcity-neo/archive/main.zip");
+        assert_eq!(release_prefix("git.larpcity.xyz/larpcity/larp"), "https://github.com/larpcity/larp/releases/download/");
+        assert_eq!(release_prefix("larpcity/larp"), "https://github.com/larpcity/larp/releases/download/");
+        assert_eq!(source_zip("larpcity/larpcity-neo", "main"), "https://codeload.github.com/larpcity/larpcity-neo/zip/refs/heads/main");
         assert_eq!(source_zip("iceboerg00/larp-amd", "main"), "https://codeload.github.com/iceboerg00/larp-amd/zip/refs/heads/main");
     }
 

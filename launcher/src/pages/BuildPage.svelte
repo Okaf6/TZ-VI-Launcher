@@ -11,7 +11,10 @@
   import ModsTab from "$lib/components/library/ModsTab.svelte";
   import ReadmeTab from "$lib/components/library/ReadmeTab.svelte";
   import ControlsTab from "$lib/components/library/ControlsTab.svelte";
-  import { isLarp } from "$lib/services/builds";
+  import SetupTab from "$lib/components/library/SetupTab.svelte";
+  import RuntimesTab from "$lib/components/library/RuntimesTab.svelte";
+  import { changes } from "$lib/stores/changes.svelte";
+  import { hasControls } from "$lib/services/builds";
 
   let tab = $state(app.takeBuildTab() ?? "play");
   // The quick-jump search can ask for a tab while this build's page is already open.
@@ -28,13 +31,26 @@
     if (el) bar = { left: el.offsetLeft, width: el.offsetWidth };
   });
   let readme = $state<Readme | null>(null);
+  let runtimes = $state(false);
   const inst = $derived(app.selected);
-  const larp = $derived(inst ? isLarp(inst) : false);
+  const controls = $derived(inst ? hasControls(inst) : false);
 
+  let loadedFor = "";
   $effect(() => {
     const id = inst?.id;
-    readme = null;
-    if (id) void api.readme(id).then((r) => (readme = r)).catch(() => undefined);
+    if (!id) return;
+    void changes.builds;
+    if (loadedFor !== id) {
+      loadedFor = id;
+      readme = null;
+      runtimes = false;
+    }
+    void api.readme(id).then((r) => {
+      if (inst?.id === id) readme = r;
+    }).catch(() => undefined);
+    void api.runtimeStatus(id).then((r) => {
+      if (inst?.id === id) runtimes = r.present;
+    }).catch(() => undefined);
   });
 
   const trigger = "relative h-11 px-0.5 text-[11.5px] font-bold tracking-[0.12em] uppercase text-faint transition-colors duration-200 hover:text-fg data-[state=active]:text-fg";
@@ -66,10 +82,12 @@
           <Tabs.Trigger value="play" class={trigger}>Play</Tabs.Trigger>
           <Tabs.Trigger value="overview" class={trigger}>Overview</Tabs.Trigger>
           <Tabs.Trigger value="settings" class={trigger}>Settings</Tabs.Trigger>
+          <Tabs.Trigger value="setup" class={trigger}>PC Setup</Tabs.Trigger>
+          {#if runtimes}<Tabs.Trigger value="runtimes" class={trigger}>Runtimes</Tabs.Trigger>{/if}
           <Tabs.Trigger value="mods" class={trigger}>
             Mods{#if inst.mods.length}<span class="ml-1.5 rounded bg-white/8 px-1.5 text-[10px] text-muted">{inst.mods.length}</span>{/if}
           </Tabs.Trigger>
-          {#if larp}<Tabs.Trigger value="controls" class={trigger}>Controls</Tabs.Trigger>{/if}
+          {#if controls}<Tabs.Trigger value="controls" class={trigger}>Controls</Tabs.Trigger>{/if}
           {#if readme}<Tabs.Trigger value="readme" class={trigger}>Read me</Tabs.Trigger>{/if}
         </Tabs.List>
         <div class="px-8 py-6">
@@ -77,8 +95,10 @@
             <Tabs.Content value="play" class="animate-page-in"><PlayTab {inst} onTab={(t) => (tab = t)} /></Tabs.Content>
             <Tabs.Content value="overview" class="animate-page-in"><OverviewTab {inst} /></Tabs.Content>
             <Tabs.Content value="settings" class="animate-page-in"><SettingsTab {inst} /></Tabs.Content>
+            <Tabs.Content value="setup" class="animate-page-in"><SetupTab {inst} /></Tabs.Content>
+            {#if runtimes}<Tabs.Content value="runtimes" class="animate-page-in"><RuntimesTab {inst} /></Tabs.Content>{/if}
             <Tabs.Content value="mods" class="animate-page-in"><ModsTab {inst} /></Tabs.Content>
-            {#if larp}<Tabs.Content value="controls" class="animate-page-in"><ControlsTab {inst} /></Tabs.Content>{/if}
+            {#if controls}<Tabs.Content value="controls" class="animate-page-in"><ControlsTab {inst} /></Tabs.Content>{/if}
             {#if readme}<Tabs.Content value="readme" class="animate-page-in"><ReadmeTab {readme} id={inst.id} /></Tabs.Content>{/if}
           </div>
         </div>

@@ -8,8 +8,30 @@
   import Button from "$lib/components/ui/Button.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Switch from "$lib/components/ui/Switch.svelte";
+  import Select from "$lib/components/ui/Select.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import Confirm from "$lib/components/ui/Confirm.svelte";
+
+  /** Choice lists for `bindings.ini` options that vodka-launcher exposes as dropdowns. */
+  const CHOICES: Record<string, { value: string; label: string }[]> = {
+    Prompts: [
+      { value: "auto", label: "Auto (PC)" },
+      { value: "keys", label: "PC Keys" },
+      { value: "xbox", label: "Xbox" },
+      { value: "playstation", label: "PlayStation" },
+    ],
+    SprintMode: [
+      { value: "tap", label: "Tap A" },
+      { value: "hold", label: "Hold A" },
+      { value: "click_ls", label: "Click LS" },
+      { value: "hold_ls", label: "Hold LS" },
+    ],
+    VehicleAutoCenter: [
+      { value: "auto", label: "Auto" },
+      { value: "on", label: "On" },
+      { value: "off", label: "Off" },
+    ],
+  };
 
   interface Props {
     inst: Install;
@@ -208,23 +230,33 @@
     </div>
 
     <section class="panel p-0">
-      <h3 class="border-b border-line px-4 py-2.5 eyebrow">Options</h3>
-      <div class="grid grid-cols-2 divide-line max-lg:grid-cols-1">
+      <h3 class="border-b border-line px-4 py-2.5 eyebrow">Mouse, aim &amp; sprint</h3>
+      <div class="flex flex-col divide-y divide-line">
         {#each file.options as o (o.key)}
-          <div class="flex items-center gap-3 border-b border-line px-4 py-3">
-            <div class="min-w-0 flex-1">
+          {@const picks = CHOICES[o.key]}
+          <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-6 px-4 py-3.5">
+            <div class="min-w-0">
               <p class="text-[13px] font-medium">{o.label}</p>
-              <p class="text-[11px] text-faint">{o.about}</p>
+              <p class="mt-0.5 text-[11px] text-faint">{o.about}</p>
             </div>
             {#if o.kind === "bool"}
               <Switch label={o.label} checked={opts[o.key] === "1"} disabled={running} onChange={(v) => (opts[o.key] = v ? "1" : "0")} />
+            {:else if o.kind === "choice" || o.kind === "text" || picks}
+              <Select
+                class="w-44"
+                label={o.label}
+                disabled={running}
+                value={opts[o.key] ?? o.default}
+                options={picks ?? [{ value: opts[o.key] ?? o.default, label: opts[o.key] ?? o.default }]}
+                onChange={(v) => (opts[o.key] = v)}
+              />
             {:else}
-              <label class="field w-24">
+              <label class="field w-28">
                 <input
                   type="number"
                   min={o.min}
                   max={o.max}
-                  step="0.05"
+                  step={o.kind === "float" || o.key === "AimSensitivity" ? "0.0001" : "0.05"}
                   disabled={running}
                   value={opts[o.key]}
                   oninput={(e) => (opts[o.key] = e.currentTarget.value)}

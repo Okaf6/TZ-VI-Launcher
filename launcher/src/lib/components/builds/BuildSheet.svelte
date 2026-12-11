@@ -200,9 +200,6 @@
       {:else if data.status !== 200}
         <Empty title="Repository unavailable" body={`${host} answered ${data.status}${data.message ? `: ${data.message}` : ""}. It is gone or private.`} tone="bad" />
       {:else}
-        {#if entry.repo?.toLowerCase().startsWith("larpcity/")}
-          <p class="text-xs text-muted">Releases come from git.larpcity.xyz. The old GitHub page for this build is not updated.</p>
-        {/if}
         {#each usable as r, n (r.tag)}
           {@const best = bestAsset(r.assets, system.vendor)}
           <div class="panel overflow-hidden p-0!">

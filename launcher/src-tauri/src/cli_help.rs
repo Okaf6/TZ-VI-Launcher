@@ -122,8 +122,12 @@ pub fn align(inst: &mut Install) {
     let Some(form) = form_for(inst) else { return };
     let current = inst.args.trim();
     if current.is_empty() || current == DEFAULT_ARGS {
+        // A program whose help names play or run is started that way. One that
+        // prints nothing (an imported build, a silent window) is started with the
+        // game path on its own, not another build's command line.
         let next = form.starter();
-        if !next.is_empty() && inst.args != next {
+        let next = if next.is_empty() { "\"{game_exe}\"".to_owned() } else { next };
+        if inst.args != next {
             inst.args = next;
             let _ = install::save(inst);
         }
@@ -140,7 +144,14 @@ pub fn form_for(inst: &Install) -> Option<LaunchForm> {
     }
     let top = help_of(&exe, &["--help"]);
     if top.is_empty() {
-        return None;
+        // Remember the silence. A program that opens a window instead of printing help
+        // would otherwise be started again every time the page asks.
+        let form = LaunchForm { command: String::new(), execute: false, series: String::new(), flags: Vec::new() };
+        let cache = Cache { exe: inst.exe.clone(), mtime: mtime(&exe), form: form.clone() };
+        if let Ok(bytes) = serde_json::to_vec_pretty(&cache) {
+            let _ = std::fs::write(cache_path(&inst.id), bytes);
+        }
+        return Some(form);
     }
     let command = preferred_command(&top);
     let sub = if command.is_empty() { String::new() } else { help_of(&exe, &[&command, "--help"]) };
@@ -294,6 +305,11 @@ fn option_line(line: &str) -> Option<(String, bool, String)> {
 }
 
 fn help_of(exe: &Path, args: &[&str]) -> String {
+    // A build's own window (vodka-launcher.exe) stays open when asked for --help, and
+    // asking again opens another. The port is what gets read.
+    if crate::install::foreign_launcher(&exe.to_string_lossy()) {
+        return String::new();
+    }
     let mut cmd = Command::new(exe);
     cmd.args(args)
         .current_dir(exe.parent().unwrap_or(Path::new(".")))
@@ -319,7 +335,7 @@ fn help_of(exe: &Path, args: &[&str]) -> String {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) if start.elapsed() > Duration::from_secs(8) => {
-                let _ = child.kill();
+                crate::kill_tree(child.id());
                 break;
             }
             _ => std::thread::sleep(Duration::from_millis(40)),

@@ -98,6 +98,13 @@
     "allow-shader-status",
     "allow-shader-prepare",
     "allow-shader-clear",
+    "allow-runtime-status",
+    "allow-runtime-install",
+    "allow-runtime-import",
+    "allow-runtime-folder",
+    "allow-setup-status",
+    "allow-setup-apply",
+    "allow-import-build",
     "allow-notes-pending",
     "allow-notes-seen",
     "allow-release-notes"

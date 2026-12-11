@@ -212,7 +212,60 @@ fn adopt_misplaced(id: &str) {
 /// A build's own `saves` folder (the game's, under its data folder).
 fn build_saves(id: &str) -> PathBuf {
     adopt_misplaced(id);
-    install::data_dir(id).join(TITLE).join("saves")
+    let saves = install::data_dir(id).join(TITLE).join("saves");
+    // Slots that sat at `saves\` or `saves\<device>\` (missing the user folder) are invisible
+    // to the game. Move them into the path every PortWatch build reads.
+    heal_slot_depth(&saves);
+    saves
+}
+
+/// The game reads `saves\<device>\<user>\<Slot~hash>\`. An apply that wrote the slots one or
+/// two folders too high left them where the game never looks. Pull them into the user folder.
+fn heal_slot_depth(saves: &Path) {
+    let user = user_dir(saves);
+    let mut moved = false;
+    // `saves\Player~…` → `saves\device\user\Player~…`
+    if let Ok(rd) = std::fs::read_dir(saves) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !slot_ok(&name) || !e.path().is_dir() {
+                continue;
+            }
+            let dest = user.join(&name);
+            if dest.exists() {
+                let _ = std::fs::remove_dir_all(&dest);
+            }
+            if std::fs::create_dir_all(&user).is_ok() && std::fs::rename(e.path(), &dest).is_ok() {
+                moved = true;
+            } else if copy_dir(&e.path(), &dest).is_ok() {
+                let _ = std::fs::remove_dir_all(e.path());
+                moved = true;
+            }
+        }
+    }
+    // `saves\device\Player~…` (device folder used as the user) → under the real user folder.
+    let device = saves.join(DEVICE);
+    if device.is_dir() {
+        if let Ok(rd) = std::fs::read_dir(&device) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if !slot_ok(&name) || !e.path().is_dir() {
+                    continue;
+                }
+                let dest = user.join(&name);
+                if dest.exists() {
+                    let _ = std::fs::remove_dir_all(&dest);
+                }
+                if std::fs::create_dir_all(&user).is_ok() && std::fs::rename(e.path(), &dest).is_ok() {
+                    moved = true;
+                } else if copy_dir(&e.path(), &dest).is_ok() {
+                    let _ = std::fs::remove_dir_all(e.path());
+                    moved = true;
+                }
+            }
+        }
+    }
+    let _ = moved;
 }
 
 fn custom() -> Option<PathBuf> {
@@ -460,12 +513,16 @@ fn stopped(state: &tauri::State<AppState>, build: Option<&str>) -> Result<(), St
 pub fn save_apply(state: tauri::State<AppState>, save: String, build: Option<String>) -> Result<SavesView, String> {
     stopped(&state, build.as_deref())?;
     let saves = target_saves(build.as_deref())?;
+    heal_slot_depth(&saves);
     let user = user_dir(&saves);
+    std::fs::create_dir_all(&user).map_err(|e| format!("{}: {e}", user.display()))?;
     let from = build.clone().filter(|_| custom().is_none()).unwrap_or_else(|| "shared folder".into());
 
     if let Some(root) = stored_dir(&save)? {
         backup(&saves, &user, &from)?;
         clear_slots(&user, true)?;
+        // A kept save's `slots` is the user folder's contents (Player~, SARC~, …), never the
+        // `saves` root. Copy into device\user so every PortWatch build finds them.
         copy_dir(&root.join("slots"), &user)?;
         let stored = root.join("storage");
         if stored.is_dir() {
@@ -489,6 +546,10 @@ pub fn save_apply(state: tauri::State<AppState>, save: String, build: Option<Str
         if full {
             write_storage(pack, &saves)?;
         }
+    }
+    heal_slot_depth(&saves);
+    if !has_slots(&user) {
+        return Err("The save did not land in the folder the game reads (saves\\device\\user).".into());
     }
     Ok(view(build.as_deref()))
 }

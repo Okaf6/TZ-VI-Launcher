@@ -305,13 +305,74 @@ pub struct Controls {
     keys: Vec<String>,
 }
 
+fn exe_stem(id: &str) -> String {
+    install::load(id)
+        .map(|i| PathBuf::from(i.exe).file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default())
+        .unwrap_or_default()
+}
+
+/// The file this build reads for keys: `controls.ini` (larp) or `bindings.ini` (vodka and
+/// forks that ship that name beside the program).
 fn ini_path(id: &str) -> PathBuf {
-    build_dir(id).join("app").join("controls.ini")
+    let app = build_dir(id).join("app");
+    let stem = exe_stem(id);
+    let beside = install::load(id)
+        .map(|i| app.join(i.exe).parent().unwrap_or(&app).join("bindings.ini"))
+        .unwrap_or_else(|| app.join("bindings.ini"));
+    if beside.is_file() || stem == "vodka" {
+        return beside;
+    }
+    if app.join("bindings.ini").is_file() {
+        return app.join("bindings.ini");
+    }
+    app.join("controls.ini")
+}
+
+fn uses_bindings(id: &str) -> bool {
+    ini_path(id).file_name().is_some_and(|n| n.eq_ignore_ascii_case("bindings.ini"))
 }
 
 fn supported(id: &str) -> bool {
+    let Some(install) = install::load(id) else {
+        return false;
+    };
     let app = build_dir(id).join("app");
-    install::load(id).is_some() && app.join("bin").join("larp.exe").is_file()
+    let pkg = install::package_dir(&install);
+    for root in [&app, &pkg] {
+        if root.join("controls.ini").is_file()
+            || root.join("bindings.ini").is_file()
+            || root.join("bin").join("larp.exe").is_file()
+            || root.join("bin").join("vodka.exe").is_file()
+            || root.join("bin").join("bindings.ini").is_file()
+        {
+            return true;
+        }
+        // Wrapper folders from release zips (LarpNeo\, Larp\, …).
+        if let Ok(rd) = std::fs::read_dir(root) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                if !p.is_dir() {
+                    continue;
+                }
+                if p.join("controls.ini").is_file()
+                    || p.join("bindings.ini").is_file()
+                    || p.join("bin").join("larp.exe").is_file()
+                    || p.join("bin").join("vodka.exe").is_file()
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    let stem = exe_stem(id);
+    // PortWatch-family program names when the ini is created on first save / first run.
+    stem.starts_with("larp")
+        || stem.contains("vodka")
+        || stem.contains("victory")
+        || stem.contains("darner")
+        || stem.contains("longroad")
+        || stem.contains("revictory")
+        || stem.contains("justcity")
 }
 
 /// The key's canonical name, or `None` when larp would not read it.
@@ -389,34 +450,98 @@ fn read_text(id: &str) -> String {
     std::fs::read_to_string(ini_path(id)).unwrap_or_default()
 }
 
+/// Vodka (and builds that ship `bindings.ini`): keys as the file names them.
+const BINDINGS: &[(&str, &str, &str, &str, &str)] = &[
+    ("MoveUp", "On foot", "Move forward", "Move forward on foot / gas when keyboard driving is on.", "W"),
+    ("MoveDown", "On foot", "Move backward", "Move backward on foot / brake when keyboard driving is on.", "S"),
+    ("MoveLeft", "On foot", "Move left", "Strafe left, or steer left in a vehicle.", "A"),
+    ("MoveRight", "On foot", "Move right", "Strafe right, or steer right in a vehicle.", "D"),
+    ("Sprint", "On foot", "Sprint", "Sprint. Unbound when SprintMode is tap (Shift on A).", "none"),
+    ("A", "On foot", "A (Jump / Confirm)", "Xbox A: jump, confirm, handbrake.", "Shift, Enter"),
+    ("B", "On foot", "B (Crouch / Back)", "Xbox B: crouch, back, reload.", "R, Backspace"),
+    ("X", "On foot", "X (Melee)", "Xbox X: melee and context actions.", "Space, X"),
+    ("Y", "On foot", "Y (Enter vehicle)", "Xbox Y: enter, hijack, exit.", "F"),
+    ("LB", "Aim and weapons", "LB (Weapon wheel)", "Left bumper: weapon/item wheel.", "Tab"),
+    ("RB", "On foot", "RB (Cover)", "Right bumper: cover / inventory.", "Q, Mouse5"),
+    ("LT", "Aim and weapons", "LT (Aim)", "Left trigger / aim.", "Mouse2"),
+    ("RT", "Aim and weapons", "RT (Shoot)", "Right trigger / shoot.", "Mouse1"),
+    ("LS", "On foot", "LS (Crouch / Horn)", "Left stick click.", "Ctrl"),
+    ("RS", "On foot", "RS (Look behind)", "Right stick click.", "C, Mouse3"),
+    ("Focus", "On foot", "Focus", "LS+RS focus / special.", "CapsLock, Mouse4"),
+    ("Menu", "Menus and phone", "Pause", "Pause / Start.", "Esc"),
+    ("View", "Menus and phone", "View / Camera", "Back / camera.", "V"),
+    ("DpadUp", "Menus and phone", "D-pad Up", "Phone / menu up.", "Up"),
+    ("DpadDown", "Menus and phone", "D-pad Down", "Character switch / menu down.", "Down"),
+    ("DpadLeft", "Menus and phone", "D-pad Left", "Context / menu left.", "Left"),
+    ("DpadRight", "Menus and phone", "D-pad Right", "Interact / menu right.", "E, Right"),
+    ("LookUp", "Camera and puzzles", "Look up", "Keyboard look up.", "I"),
+    ("LookDown", "Camera and puzzles", "Look down", "Keyboard look down.", "K"),
+    ("LookLeft", "Camera and puzzles", "Look left", "Keyboard look left.", "J"),
+    ("LookRight", "Camera and puzzles", "Look right", "Keyboard look right.", "L"),
+    ("Handbrake", "Driving", "Handbrake", "Vehicle handbrake.", "Space"),
+    ("Headlights", "Driving", "Headlights", "Toggle headlights.", "H"),
+    ("QuickThrow", "Aim and weapons", "Quick throw", "Throw / detonate.", "G"),
+    ("SwitchShoulder", "Camera and puzzles", "Switch shoulder", "Swap camera shoulder.", "X"),
+    ("Dive", "On foot", "Dive", "Underwater dive.", "Ctrl"),
+    ("VehicleAim", "Driving", "Vehicle aim", "Drive-by aim without braking.", "Mouse2"),
+    ("AircraftYawLeft", "Driving", "Aircraft yaw left", "Aircraft yaw left.", "Q"),
+    ("AircraftYawRight", "Driving", "Aircraft yaw right", "Aircraft yaw right.", "E"),
+    ("RightStickMouse", "Camera and puzzles", "Mouse → right stick", "Hold to steer the right stick with the mouse.", "Alt"),
+];
+
+/// Mouse / aim / sprint options in `bindings.ini` (same keys vodka-launcher writes).
+/// kind: bool | float | choice. choice uses min/max unused; values listed in the UI by key.
+const BINDING_OPTIONS: &[(&str, &str, &str, &str, &str, f64, f64)] = &[
+    ("NativeAim", "Native 1:1 mouse aim", "Hooks the game camera for raw 1:1 mouse input without stick acceleration.", "bool", "1", 0.0, 1.0),
+    ("AimSensitivity", "1:1 aim sensitivity", "Radians per mouse count when Native 1:1 Aim is enabled (default 0.0015).", "float", "0.0015", 0.0001, 0.05),
+    ("Sensitivity", "Stick look sensitivity", "Fallback right-stick deflection per pixel when Native Aim is off or in the weapon wheel (default 0.135).", "float", "0.135", 0.01, 2.0),
+    ("InvertY", "Invert Y-axis", "Swaps vertical up and down look direction for 1:1 mouse aim.", "bool", "0", 0.0, 1.0),
+    ("MenuMouse", "Menu & map mouse cursor", "Hover selection, left/right click, wheel scroll, and map dragging with the mouse.", "bool", "1", 0.0, 1.0),
+    ("Prompts", "On-screen button prompts", "PC key caps, PlayStation symbols, or Xbox icons (applies on next launch).", "choice", "auto", 0.0, 0.0),
+    ("NativeActions", "Native PC actions", "H headlights, G quick-throw, X shoulder swap, Ctrl dive, RMB drive-by aim, 0 ms minigame detection.", "bool", "1", 0.0, 1.0),
+    ("WheelWeaponSwitch", "Scroll-wheel weapon switch", "Scroll wheel cycles weapons on foot and items inside the Weapon Wheel.", "bool", "1", 0.0, 1.0),
+    ("KeyboardDriving", "Per-seat keyboard driving & aircraft", "W/S gas & brake, Space handbrake (cars) / boat jump, Q/E aircraft yaw. F5 toggles off live.", "bool", "1", 0.0, 1.0),
+    ("SprintMode", "Sprint mode", "Only used if you bind an extra Auto-Sprint key (Shift already sprints on Classic via A).", "choice", "tap", 0.0, 0.0),
+    ("VehicleAutoCenter", "Vehicle auto-center", "Camera swings back behind the vehicle. auto / on / off (F8 cycles in game).", "choice", "auto", 0.0, 0.0),
+];
+
 fn view(id: &str) -> Controls {
     let ok = supported(id);
     let text = read_text(id);
     let e = entries(&text);
-    let profile = infer_profile(&e).to_owned();
+    let bindings_file = uses_bindings(id);
+    let profile = if bindings_file { "custom".to_owned() } else { infer_profile(&e).to_owned() };
     let classic_of = |k: &str| CLASSIC.iter().find(|(c, _)| *c == k).map(|(_, v)| *v).unwrap_or("none");
-    let bindings = ACTIONS
+    let list = if bindings_file { BINDINGS } else { ACTIONS };
+    let bindings = list
         .iter()
         .map(|&(key, group, label, about, builtin)| {
-            let set = e.get(key).cloned();
-            // Classic: larp puts the current preset in place (an older stock layout is rewritten
-            // to it at start). Otherwise the file's key, else the built-in one.
+            let set = e.get(&key.to_ascii_lowercase()).cloned();
             let shown = match &set {
-                _ if profile == "classic" => classic_of(key).to_owned(),
+                _ if !bindings_file && profile == "classic" => classic_of(key).to_owned(),
                 Some(v) => clean_value(v).unwrap_or_else(|_| v.clone()),
                 None => clean_value(builtin).unwrap_or_else(|_| "none".into()),
             };
-            Binding { key, group, label, about, value: shown, set: set.is_some(), classic: classic_of(key) }
+            Binding {
+                key,
+                group,
+                label,
+                about,
+                value: shown,
+                set: set.is_some(),
+                classic: if bindings_file { builtin } else { classic_of(key) },
+            }
         })
         .collect();
-    let options = OPTIONS
+    let opt_list = if bindings_file { BINDING_OPTIONS } else { OPTIONS };
+    let options = opt_list
         .iter()
         .map(|&(key, label, about, kind, default, min, max)| ControlOption {
             key,
             label,
             about,
             kind,
-            value: e.get(key).cloned().unwrap_or_else(|| default.to_owned()),
+            value: e.get(&key.to_ascii_lowercase()).cloned().unwrap_or_else(|| default.to_owned()),
             default,
             min,
             max,
@@ -437,7 +562,7 @@ pub fn controls_get(id: String) -> Result<Controls, String> {
 
 fn writable(state: &tauri::State<crate::AppState>, id: &str) -> Result<(), String> {
     if !install::valid_id(id) || !supported(id) {
-        return Err("This build does not read controls.ini.".into());
+        return Err("This build does not have a controls or bindings file the launcher can edit.".into());
     }
     if crate::play::running_id(state).as_deref() == Some(id) {
         return Err("The game is running: change keys in its F10 -> Controls, or close it first.".into());
@@ -458,38 +583,49 @@ fn write(id: &str, text: &str) -> Result<(), String> {
 #[tauri::command]
 pub fn controls_save(state: tauri::State<crate::AppState>, id: String, bindings: HashMap<String, String>, options: HashMap<String, String>) -> Result<Controls, String> {
     writable(&state, &id)?;
+    let bindings_file = uses_bindings(&id);
+    let actions = if bindings_file { BINDINGS } else { ACTIONS };
+    let opt_list = if bindings_file { BINDING_OPTIONS } else { OPTIONS };
     let mut text = read_text(&id);
     if text.trim().is_empty() {
-        text = "# Mouse & Keyboard controls for larp (editable live via F10 -> Controls)\r\n".into();
+        text = if bindings_file {
+            "# Edit while the game is closed, or live via F10 -> Controls.\r\n".into()
+        } else {
+            "# Mouse & Keyboard controls for larp (editable live via F10 -> Controls)\r\n".into()
+        };
     }
     let current = view(&id);
     let mut all: HashMap<&str, String> = current.bindings.iter().map(|b| (b.key, b.value.clone())).collect();
     for (k, v) in &bindings {
-        let Some(&(key, ..)) = ACTIONS.iter().find(|a| a.0 == k) else {
-            return Err(format!("\"{k}\" is not a larp control"));
+        let Some(&(key, ..)) = actions.iter().find(|a| a.0 == k) else {
+            return Err(format!("\"{k}\" is not a control this build lists"));
         };
         all.insert(key, clean_value(v)?);
     }
-    for &(key, ..) in ACTIONS {
+    for &(key, ..) in actions {
         if let Some(v) = all.get(key) {
             text = upsert(&text, key, Some(v));
         }
     }
     for (k, v) in &options {
-        let Some(&(key, _, _, kind, _, min, max)) = OPTIONS.iter().find(|o| o.0 == k) else {
+        let Some(&(key, _, _, kind, _, min, max)) = opt_list.iter().find(|o| o.0 == k) else {
             return Err(format!("\"{k}\" is not a controls option"));
         };
         let value = if kind == "bool" {
             if v == "1" || v.eq_ignore_ascii_case("true") { "1".to_owned() } else { "0".to_owned() }
+        } else if kind == "text" {
+            v.trim().to_owned()
         } else {
             let n: f64 = v.trim().parse().map_err(|_| format!("{key}: a number"))?;
-            format!("{:.2}", n.clamp(min, max)).trim_end_matches('0').trim_end_matches('.').to_owned()
+            format!("{:.4}", n.clamp(min, max)).trim_end_matches('0').trim_end_matches('.').to_owned()
         };
         text = upsert(&text, key, Some(&value));
     }
-    let classic = CLASSIC.iter().all(|(k, v)| all.get(k).map(String::as_str) == Some(*v))
-        && ACTIONS.iter().filter(|a| !CLASSIC.iter().any(|c| c.0 == a.0)).all(|a| all.get(a.0).map(String::as_str).unwrap_or("none") == "none");
-    text = upsert(&text, "profile", Some(if classic { "classic" } else { "custom" }));
+    if !bindings_file {
+        let classic = CLASSIC.iter().all(|(k, v)| all.get(k).map(String::as_str) == Some(*v))
+            && ACTIONS.iter().filter(|a| !CLASSIC.iter().any(|c| c.0 == a.0)).all(|a| all.get(a.0).map(String::as_str).unwrap_or("none") == "none");
+        text = upsert(&text, "profile", Some(if classic { "classic" } else { "custom" }));
+    }
     write(&id, &text)?;
     Ok(view(&id))
 }
@@ -499,6 +635,9 @@ pub fn controls_save(state: tauri::State<crate::AppState>, id: String, bindings:
 #[tauri::command]
 pub fn controls_preset(state: tauri::State<crate::AppState>, id: String, preset: String) -> Result<Controls, String> {
     writable(&state, &id)?;
+    if uses_bindings(&id) {
+        return Err("This build uses bindings.ini. Change keys here or in F10 → Controls; the Classic / Modern presets are for larp's controls.ini.".into());
+    }
     let mut text = read_text(&id);
     if text.trim().is_empty() {
         text = "# Mouse & Keyboard controls for larp (editable live via F10 -> Controls)\r\n".into();

@@ -63,15 +63,14 @@ export function entries(pw: PortWatch | null, rt: RtMode): Entry[] {
   return list;
 }
 
-/** The page for this repository. `larpcity/…` lives on its forge; GitHub no longer publishes it. */
+/** The page for this repository. LarpCity publishes on GitHub again; a forge host in the name is stripped. */
 export function repoPage(repo: string): string {
-  const name = repoName(repo);
-  return name.toLowerCase().startsWith("larpcity/") ? `https://git.larpcity.xyz/${name}` : `https://github.com/${name}`;
+  return `https://github.com/${repoName(repo)}`;
 }
 
 /** The short name of the site that publishes this repository. */
-export function repoHost(repo: string | null): string {
-  return repoName(repo).toLowerCase().startsWith("larpcity/") ? "git.larpcity.xyz" : "GitHub";
+export function repoHost(_repo: string | null): string {
+  return "GitHub";
 }
 
 /** The flagged group this repository is in, if PortWatch lists it. */

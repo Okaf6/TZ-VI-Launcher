@@ -38,6 +38,8 @@ const AREAS: Record<string, Area[]> = {
   controls_save: ["controls"],
   controls_preset: ["controls"],
   shader_clear: ["shaders"],
+  setup_apply: ["builds"],
+  runtime_import: ["builds"],
   clear_sessions: ["sessions"],
   delete_session: ["sessions"],
   set_session_note: ["sessions"],

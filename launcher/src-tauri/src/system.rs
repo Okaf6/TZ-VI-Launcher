@@ -43,12 +43,12 @@ pub struct Check {
 
 #[derive(Serialize, Default)]
 pub struct System {
-    gpu: String,
-    vram_gb: f64,
-    driver: String,
+    pub(crate) gpu: String,
+    pub(crate) vram_gb: f64,
+    pub(crate) driver: String,
     /// The date Windows reports for that driver, or "" when it has none.
     driver_date: String,
-    ram_gb: f64,
+    pub(crate) ram_gb: f64,
     commit_gb: f64,
     cpu: String,
     cores: u32,
@@ -113,7 +113,7 @@ fn check(level: &str, title: &str, value: String, note: &str) -> Check {
     Check { level: level.into(), title: title.into(), value, note: note.into() }
 }
 
-fn ask() -> System {
+pub(crate) fn ask() -> System {
     let out = Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
         .stdin(Stdio::null())

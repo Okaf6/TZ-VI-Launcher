@@ -10,7 +10,7 @@ import type { BuildUpdate, Install, LauncherUpdate, ReleaseNote, Session, Status
 import { themeOf } from "$lib/services/themes";
 import { repoName } from "$lib/services/portwatch";
 
-export type Route = "library" | "build" | "builds" | "mods" | "sessions" | "saves" | "console" | "system" | "portwatch" | "settings" | "themes" | "about" | "crash" | "disk";
+export type Route = "library" | "build" | "builds" | "mods" | "sessions" | "saves" | "console" | "system" | "portwatch" | "settings" | "themes" | "about" | "help" | "crash" | "disk";
 
 class AppStore {
   ready = $state(false);

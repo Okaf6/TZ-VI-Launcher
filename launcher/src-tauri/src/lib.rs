@@ -19,7 +19,9 @@ mod overlay;
 mod play;
 mod profiles;
 mod fps;
+mod runtimes;
 mod saves;
+mod setup;
 mod shaders;
 mod sessions;
 mod system;
@@ -188,6 +190,13 @@ pub fn run() {
             shaders::shader_status,
             shaders::shader_prepare,
             shaders::shader_clear,
+            runtimes::runtime_status,
+            runtimes::runtime_install,
+            runtimes::runtime_import,
+            runtimes::runtime_folder,
+            setup::setup_status,
+            setup::setup_apply,
+            install::import_build,
             notes::notes_pending,
             notes::notes_seen,
             notes::release_notes,

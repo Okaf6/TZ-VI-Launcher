@@ -67,7 +67,7 @@
       </span>
       <div class="min-w-0 flex-1">
         <p class="eyebrow">Shaders</p>
-        {#if status.kind === "preload"}
+        {#if status.kind === "preload" || status.kind === "prepare"}
           {#if working}
             <p class="font-display text-[19px] leading-tight font-bold tracking-wide uppercase">Preparing…</p>
             <p class="text-xs text-muted">{progress?.text || "Starting"}{#if progress && progress.total > 0} · {grouped(progress.done)} of {grouped(progress.total)}{/if}</p>
@@ -87,7 +87,7 @@
           </p>
         {/if}
       </div>
-      {#if status.kind === "preload"}
+      {#if status.kind === "preload" || status.kind === "prepare"}
         {#if working}
           <Button size="sm" variant="danger" onclick={() => void app.run(() => api.cancelJob(job))}><Square class="size-3.5" />Stop</Button>
         {:else}

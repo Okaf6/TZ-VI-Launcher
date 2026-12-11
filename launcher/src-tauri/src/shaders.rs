@@ -24,7 +24,7 @@ use crate::CREATE_NO_WINDOW;
 
 #[derive(Serialize)]
 pub struct ShaderStatus {
-    /// "preload" (can prepare and exit), "larp" (keeps what it builds while playing) or "none".
+    /// "preload" or "prepare" (can build shaders and exit), "larp" (keeps what it builds while playing) or "none".
     kind: &'static str,
     /// The program that prepares, relative to `app\`.
     exe: String,
@@ -40,8 +40,8 @@ pub struct ShaderStatus {
 
 #[derive(Serialize, Deserialize, Default)]
 struct Support {
-    /// exe (relative) -> (size, modified secs, has preload)
-    seen: HashMap<String, (u64, u64, bool)>,
+    /// exe (relative) -> (size, modified secs, command: "preload", "prepare", or "")
+    seen: HashMap<String, (u64, u64, String)>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -66,8 +66,12 @@ fn stamp(p: &Path) -> Option<(u64, u64)> {
     Some((m.len(), t))
 }
 
-/// Runs `<exe> --help` (up to 8 s) and looks for a `preload` command in what it prints.
-fn lists_preload(exe: &Path) -> bool {
+/// Runs `<exe> --help` (up to 8 s). "preload" or "prepare" when the program can
+/// build shaders and exit; "" when it cannot. A build's own launcher window is not started.
+fn shader_command(exe: &Path) -> String {
+    if crate::install::foreign_launcher(&exe.to_string_lossy()) {
+        return String::new();
+    }
     let Ok(mut child) = Command::new(exe)
         .arg("--help")
         .current_dir(exe.parent().unwrap_or(Path::new(".")))
@@ -77,7 +81,7 @@ fn lists_preload(exe: &Path) -> bool {
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
     else {
-        return false;
+        return String::new();
     };
     let out = child.stdout.take();
     let reader = std::thread::spawn(move || {
@@ -103,11 +107,18 @@ fn lists_preload(exe: &Path) -> bool {
         }
     }
     let text = reader.join().unwrap_or_default();
-    text.lines().any(|l| l.trim_start().starts_with("preload ") || l.trim() == "preload")
+    let has = |name: &str| text.lines().any(|l| l.trim() == name || l.trim_start().starts_with(&format!("{name} ")));
+    if has("preload") {
+        "preload".into()
+    } else if has("prepare-shaders") {
+        "prepare".into()
+    } else {
+        String::new()
+    }
 }
 
-/// The build's program that has `preload`, checked once per exe version.
-fn preload_exe(id: &str) -> Option<String> {
+/// The build's program that can prepare shaders, and which command it uses.
+fn preload_exe(id: &str) -> Option<(String, String)> {
     let install = install::load(id)?;
     let app = build_dir(id).join("app");
     let mut candidates: Vec<String> = Vec::new();
@@ -121,7 +132,11 @@ fn preload_exe(id: &str) -> Option<String> {
     }
     candidates.retain(|e| {
         let lower = e.to_ascii_lowercase();
-        lower.ends_with(".exe") && !lower.ends_with("larp.exe") && !lower.contains("unins") && !lower.contains("game_scarlett")
+        lower.ends_with(".exe")
+            && !lower.ends_with("larp.exe")
+            && !lower.contains("unins")
+            && !lower.contains("game_scarlett")
+            && !crate::install::foreign_launcher(e)
     });
     candidates.truncate(4);
     let mut support: Support = std::fs::read(support_file(id)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
@@ -130,17 +145,17 @@ fn preload_exe(id: &str) -> Option<String> {
     for rel in candidates {
         let path = app.join(&rel);
         let Some((size, modified)) = stamp(&path) else { continue };
-        let has = match support.seen.get(&rel) {
-            Some(&(s, m, has)) if s == size && m == modified => has,
+        let command = match support.seen.get(&rel) {
+            Some((s, m, command)) if *s == size && *m == modified => command.clone(),
             _ => {
-                let has = lists_preload(&path);
-                support.seen.insert(rel.clone(), (size, modified, has));
+                let command = shader_command(&path);
+                support.seen.insert(rel.clone(), (size, modified, command.clone()));
                 changed = true;
-                has
+                command
             }
         };
-        if has {
-            found = Some(rel);
+        if !command.is_empty() {
+            found = Some((rel, command));
             break;
         }
     }
@@ -152,8 +167,21 @@ fn preload_exe(id: &str) -> Option<String> {
     found
 }
 
+/// Playable package root (`app\`, or a wrapper such as `app\LarpNeo\`).
+fn package_root(id: &str) -> PathBuf {
+    install::load(id)
+        .map(|i| install::package_dir(&i))
+        .unwrap_or_else(|| build_dir(id).join("app"))
+}
+
+fn larp_bin(id: &str) -> Option<PathBuf> {
+    let pkg = package_root(id);
+    let flat = build_dir(id).join("app").join("bin").join("larp.exe");
+    [pkg.join("bin").join("larp.exe"), flat].into_iter().find(|p| p.is_file())
+}
+
 fn larp_cache(id: &str) -> PathBuf {
-    build_dir(id).join("app").join("cache").join("pipelines")
+    package_root(id).join("cache").join("pipelines")
 }
 
 fn status(id: &str) -> ShaderStatus {
@@ -162,17 +190,22 @@ fn status(id: &str) -> ShaderStatus {
     if install::load(id).is_none() {
         return none;
     }
-    if app.join("bin").join("larp.exe").is_file() {
+    if let Some(larp) = larp_bin(id) {
         let dir = larp_cache(id);
         let pipelines = std::fs::read_to_string(dir.join("drawn-pipelines.txt")).map(|t| t.lines().filter(|l| !l.trim().is_empty()).count() as u64).unwrap_or(0);
         let bytes = std::fs::read_dir(&dir).map(|d| d.flatten().filter_map(|e| e.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum()).unwrap_or(0);
-        return ShaderStatus { kind: "larp", exe: "bin\\larp.exe".into(), prepared: pipelines > 0, prepared_at: 0, pipelines, bytes };
+        let rel = larp
+            .strip_prefix(&app)
+            .map(|p| p.to_string_lossy().replace('/', "\\"))
+            .unwrap_or_else(|_| "bin\\larp.exe".into());
+        return ShaderStatus { kind: "larp", exe: rel, prepared: pipelines > 0, prepared_at: 0, pipelines, bytes };
     }
-    let Some(exe) = preload_exe(id) else { return none };
+    let Some((exe, command)) = preload_exe(id) else { return none };
     let done: Option<Prepared> = std::fs::read(prepared_file(id)).ok().and_then(|b| serde_json::from_slice(&b).ok());
     let now = stamp(&app.join(&exe));
     let prepared = done.as_ref().is_some_and(|d| d.exe == exe && Some((d.size, d.modified)) == now);
-    ShaderStatus { kind: "preload", exe, prepared, prepared_at: done.map(|d| d.at).unwrap_or(0), pipelines: 0, bytes: 0 }
+    let kind = if command == "prepare" { "prepare" } else { "preload" };
+    ShaderStatus { kind, exe, prepared, prepared_at: done.map(|d| d.at).unwrap_or(0), pipelines: 0, bytes: 0 }
 }
 
 #[tauri::command]
@@ -216,19 +249,25 @@ fn progress_of(line: &str) -> Option<(u8, u64, u64)> {
 
 const STEPS: [&str; 3] = ["Translating shaders", "Building pipelines", "Storing the pipeline library"];
 
-fn prepare(r: &Reporter, id: &str, exe_rel: &str, game_dir: &str) -> Result<String, String> {
+fn prepare(r: &Reporter, id: &str, exe_rel: &str, command: &str, game_dir: &str) -> Result<String, String> {
     let app = build_dir(id).join("app");
+    let pkg = package_root(id);
     let exe = app.join(exe_rel);
-    let logs = app.join("logs");
+    let logs = pkg.join("logs");
     let _ = std::fs::create_dir_all(&logs);
     let log_path = logs.join("launcher-preload.log");
     let mut log = std::fs::File::create(&log_path).ok();
     r.send("build", "Starting", 0, 0);
-    let mut child = Command::new(&exe)
-        .arg("preload")
-        .arg(game_dir)
-        .arg("--all")
-        .current_dir(exe.parent().unwrap_or(&app))
+    let mut child = Command::new(&exe);
+    if command == "prepare" {
+        child.arg("prepare-shaders").arg(game_dir).arg("--pipelines");
+    } else {
+        child.arg("preload").arg(game_dir).arg("--all");
+    }
+    let mut child = child
+        .current_dir(exe.parent().unwrap_or(&pkg))
+        .env("LARP_CACHE_DIR", pkg.join("cache"))
+        .env("LARP_DATA_DIR", pkg.join("data"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -299,7 +338,7 @@ pub fn shaders_cold(id: &str) -> bool {
     if !install::valid_id(id) {
         return false;
     }
-    if build_dir(id).join("app").join("bin").join("larp.exe").is_file() {
+    if larp_bin(id).is_some() {
         let n = std::fs::read_to_string(larp_cache(id).join("drawn-pipelines.txt")).map(|t| t.lines().filter(|l| !l.trim().is_empty()).count()).unwrap_or(0);
         return n == 0;
     }
@@ -320,10 +359,10 @@ pub async fn shader_prepare(app: AppHandle, state: tauri::State<'_, crate::AppSt
         return Err("Pick the game folder in Settings first.".into());
     }
     let probe = id.clone();
-    let exe = tauri::async_runtime::spawn_blocking(move || preload_exe(&probe)).await.map_err(|e| e.to_string())?.ok_or("This build cannot prepare shaders ahead of time.")?;
+    let (exe, command) = tauri::async_runtime::spawn_blocking(move || preload_exe(&probe)).await.map_err(|e| e.to_string())?.ok_or("This build cannot prepare shaders ahead of time.")?;
     let job = format!("shaders-{id}");
     let game_dir = c.game_dir.clone();
-    install::start_job(&app, &jobs, &job, move |r| prepare(r, &id, &exe, &game_dir))?;
+    install::start_job(&app, &jobs, &job, move |r| prepare(r, &id, &exe, &command, &game_dir))?;
     Ok(job)
 }
 
@@ -338,7 +377,7 @@ pub async fn shader_clear(state: tauri::State<'_, crate::AppState>, id: String) 
     }
     tauri::async_runtime::spawn_blocking(move || {
         let dir = larp_cache(&id);
-        if !build_dir(&id).join("app").join("bin").join("larp.exe").is_file() {
+        if larp_bin(&id).is_none() {
             return Err("Only larp builds keep a pipeline cache here.".to_owned());
         }
         if dir.is_dir() {

@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { Search, RefreshCw, LayoutList } from "@lucide/svelte";
+  import { Search, RefreshCw, LayoutList, FolderInput } from "@lucide/svelte";
+  import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
+  import { toasts } from "$lib/stores/toast.svelte";
   import { jobs } from "$lib/stores/jobs.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
   import { blockOf, fpsOf, modeOf, reported, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
@@ -64,6 +66,13 @@
       <Search class="size-3.5 text-faint" />
       <input bind:value={query} placeholder="Search builds" class="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint" />
     </label>
+    <Button
+      variant="secondary"
+      onclick={async () => {
+        const id = await app.run(() => api.importBuild());
+        if (id) toasts.show("Copying that folder. It shows in the sidebar when the copy finishes.", "ok");
+      }}
+    ><FolderInput class="size-3.5" />Import a folder</Button>
     <Button variant="ghost" busy={portwatch.loading} onclick={() => void portwatch.load(true)} aria-label="Refresh"><RefreshCw class="size-3.5" /></Button>
   </div>
   <div class="flex flex-wrap items-center gap-2 px-8 pb-4">

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, ArrowUpCircle, Download, Save, Radar, Info, LifeBuoy, HardDrive, Palette, ChevronRight } from "@lucide/svelte";
+  import { Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, ArrowUpCircle, Download, Save, Radar, Info, LifeBuoy, HardDrive, Palette, ChevronRight, CircleHelp } from "@lucide/svelte";
   import type { Component } from "svelte";
   import { app, type Route } from "$lib/stores/app.svelte";
   import { jobs } from "$lib/stores/jobs.svelte";
@@ -20,6 +20,7 @@
     { route: "portwatch", label: "PortWatch", icon: Radar },
     { route: "settings", label: "Settings", icon: Settings },
     { route: "themes", label: "Themes", icon: Palette },
+    { route: "help", label: "Help", icon: CircleHelp },
     { route: "about", label: "About", icon: Info },
   ];
   /** Height of a row plus the gap under it (h-9 + gap-0.5): the marker moves by this. */

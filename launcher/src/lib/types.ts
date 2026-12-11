@@ -1,7 +1,7 @@
 // The shapes the Rust commands return. Kept in step with src-tauri/src/*.rs.
 
 export type ConsoleKind = "series-s" | "series-x";
-export type Controls = "mnk" | "xbox" | "ps";
+export type Controls = "auto" | "mnk" | "xbox" | "ps";
 export type Accent = "violet" | "pink" | "cyan" | "lime" | "amber";
 export type LaunchMode = "script" | "exe";
 
@@ -91,6 +91,29 @@ export interface BuildPrefs {
   console: "" | ConsoleKind;
   vicex: boolean;
   intro: boolean;
+  /** Ultimate Edition entitlement → `LARP_OWNED` 9PN4LLBR8RCH. */
+  ultimate_edition: boolean;
+  /** Vice City Pack entitlement → `LARP_OWNED` 9PLVSSH8849X. */
+  vice_city_pack: boolean;
+  async_compute: boolean;
+  lazy_pipelines: boolean;
+  subrender_workers: number;
+  /** Auto when null. */
+  mip_bias: number | null;
+  stream_budget: number | null;
+  card_budget: number | null;
+  kept_mips_mb: number | null;
+  dstorage_cache_gb: number | null;
+  ultrawide: boolean;
+  allow_tearing: boolean;
+  vsync: boolean;
+  weather_fix: boolean;
+  ds_triggers: boolean;
+  ds_haptics: boolean;
+  ds_trigger_strength: string;
+  ds_lightbar: string;
+  mfg_unlocker: string;
+  shader_replace: string;
 }
 
 export interface ModRecord {
@@ -107,7 +130,7 @@ export interface Install {
   id: string;
   name: string;
   repo: string;
-  kind: "release" | "source";
+  kind: "release" | "source" | "import";
   version: string;
   asset: string;
   sha256: string;
@@ -572,7 +595,8 @@ export interface ControlOption {
   key: string;
   label: string;
   about: string;
-  kind: "bool" | "number";
+  /** bool / number (larp) / float / choice (bindings.ini). */
+  kind: "bool" | "number" | "float" | "choice" | "text";
   value: string;
   default: string;
   min: number;
@@ -603,7 +627,7 @@ export interface SaveSource {
 }
 
 export interface ShaderStatus {
-  kind: "preload" | "larp" | "none";
+  kind: "preload" | "prepare" | "larp" | "none";
   exe: string;
   prepared: boolean;
   prepared_at: number;
@@ -650,4 +674,37 @@ export interface DiskReport {
   builds: BuildUsage[];
   launcher: DiskPart[];
   cleanable: number;
+}
+
+export interface RuntimeFile {
+  name: string;
+  ok: boolean;
+}
+
+export interface RuntimePart {
+  id: string;
+  label: string;
+  folder: string;
+  files: RuntimeFile[];
+}
+
+export interface RuntimeList {
+  present: boolean;
+  verified: number;
+  total: number;
+  parts: RuntimePart[];
+}
+
+export interface SetupRow {
+  id: string;
+  level: "ok" | "warn" | "bad" | "info";
+  title: string;
+  detail: string;
+  action: string;
+  action_label: string;
+}
+
+export interface SetupReport {
+  rows: SetupRow[];
+  todo: number;
 }

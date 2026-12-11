@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-runtime-folder"
+description = "Enables the runtime_folder command without any pre-configured scope."
+commands.allow = ["runtime_folder"]
+
+[[permission]]
+identifier = "deny-runtime-folder"
+description = "Denies the runtime_folder command without any pre-configured scope."
+commands.deny = ["runtime_folder"]
