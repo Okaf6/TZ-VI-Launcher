@@ -5,26 +5,26 @@
  * change of these values only. The accent is picked in Settings (html[data-accent]).
  */
 :root {
-  --bg: #08080a;
-  --bg-raised: #0f0f12;
-  --stage: #0c0c0f;
-  --card: #17171c;
-  --card-hover: #1c1c22;
+  --bg: #070708;
+  --bg-raised: #101012;
+  --stage: #0c0c0e;
+  --card: #141416;
+  --card-hover: #1c1c20;
   --surface: rgb(255 255 255 / 0.03);
   --surface-2: rgb(255 255 255 / 0.05);
   --surface-3: rgb(255 255 255 / 0.08);
-  --border: #2a2a32;
-  --border-strong: #3a3a44;
-  --text: #f2f2f4;
-  --text-muted: #9b9ba6;
-  --text-faint: #76768a;
+  --border: #2a2a2e;
+  --border-strong: #3a3a40;
+  --text: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --text-faint: #71717a;
   --ok: #3dcc84;
   --warn: #e8b15a;
   --bad: #ef6b78;
   --info: #4fa3ff;
-  --accent: #8b7cf6;
-  --accent-strong: #a99dff;
-  --accent-2: #5fb4ff;
+  --accent: #8b6cff;
+  --accent-strong: #c4b5fd;
+  --accent-2: #6d5efc;
   --accent-ink: #ffffff;
   --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
   --radius-sm: 6px;
@@ -34,6 +34,7 @@
   --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
   color-scheme: dark;
 }
+html[data-accent="violet"] { --accent: #8b6cff; --accent-strong: #c4b5fd; --accent-2: #6d5efc; --accent-ink: #ffffff; }
 html[data-accent="pink"] { --accent: #ec5fa4; --accent-strong: #f68cc0; --accent-2: #b67cff; }
 html[data-accent="cyan"] { --accent: #22b8cf; --accent-strong: #5fd8ea; --accent-2: #4f8dff; --accent-ink: #04161a; }
 html[data-accent="lime"] { --accent: #7cc84a; --accent-strong: #a2e078; --accent-2: #2fc5a0; --accent-ink: #0d1a05; }
@@ -42,7 +43,7 @@ html[data-accent="amber"] { --accent: #e8a33d; --accent-strong: #f8c16d; --accen
 /* Windows 11: Mica is under the window, so the chrome lets it through and the stage is a
    touch see-through too. */
 html.mica {
-  --stage: rgb(12 12 15 / 0.94);
+  --stage: rgb(12 12 14 / 0.92);
 }
 
 @theme inline {
@@ -122,6 +123,10 @@ html.mica {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--ok) 55%, transparent); }
   50% { box-shadow: 0 0 0 6px transparent; }
 }
+@keyframes night-drift {
+  from { transform: translate3d(-3%, -2%, 0) scale(1); }
+  to { transform: translate3d(5%, 4%, 0) scale(1.12); }
+}
 
 @layer base {
   html,
@@ -157,7 +162,7 @@ html.mica {
   }
   /* Over Mica: only a dark tint, so the wallpaper's colour comes through softly. */
   html.mica body {
-    background: rgb(8 8 10 / 0.72);
+    background: rgb(7 7 8 / 0.82);
   }
   button {
     cursor: pointer;
@@ -225,6 +230,8 @@ html.playing *::after {
     position: relative;
     isolation: isolate;
     margin: 0 8px 8px 0;
+    min-width: 0;
+    height: 100%;
     background: var(--stage);
     border-radius: 16px;
     border: 1px solid var(--border);
@@ -601,7 +608,204 @@ html[data-scheme="light"] .panel {
   box-shadow: 0 1px 0 rgb(255 255 255 / 0.75) inset, 0 10px 28px -22px rgb(40 24 8 / 0.4);
 }
 html[data-scheme="light"] .stage::after { background: linear-gradient(90deg, transparent, rgb(0 0 0 / 0.1), transparent); }
+html[data-scheme="light"] .ui-switch:not([data-state="checked"]) { background: rgb(0 0 0 / 0.14); }
 
+/* Night is the default: a dark glass window, with a slow light and lit edges. */
+html[data-theme="night"] {
+  --bg: #070708;
+  --bg-raised: #101012;
+  --stage: #070708;
+  --card: rgb(255 255 255 / 0.035);
+  --card-hover: rgb(255 255 255 / 0.06);
+  --border: rgb(255 255 255 / 0.08);
+  --border-strong: rgb(255 255 255 / 0.16);
+  --text: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --text-faint: #71717a;
+  --radius: 12px;
+  --radius-lg: 16px;
+}
+html[data-theme="night"],
+html[data-theme="night"] body {
+  background: #070708;
+  background-image: none;
+}
+html[data-theme="night"] body::before { content: none; }
+html[data-theme="night"] #app { position: relative; z-index: 1; }
+html.mica[data-theme="night"] body { background: #070708; }
+html.mica[data-theme="night"] { --stage: #070708; }
+
+html[data-theme="night"] .page-title,
+html[data-theme="night"] .section-title,
+html[data-theme="night"] .font-display,
+html[data-theme="night"] h1,
+html[data-theme="night"] .num,
+html[data-theme="night"] .brand-text p {
+  font-family: var(--font-sans);
+  text-transform: none;
+  letter-spacing: -0.03em;
+  font-weight: 650;
+}
+html[data-theme="night"] .page-title { font-size: 26px; }
+html[data-theme="night"] h1.font-display { font-size: 34px; }
+html[data-theme="night"] .section-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+html[data-theme="night"] .eyebrow { letter-spacing: 0.12em; font-weight: 600; }
+html[data-theme="night"] .app-nav button,
+html[data-theme="night"] .app-nav .nav-label,
+html[data-theme="night"] .installed-words,
+html[data-theme="night"] .btn-primary {
+  text-transform: none;
+  letter-spacing: 0;
+}
+html[data-theme="night"] .app-nav button { font-weight: 600; font-size: 13px; }
+
+html[data-theme="night"] .app-side {
+  width: 15rem;
+  background: #0c0c0e;
+  border-right: 1px solid rgb(255 255 255 / 0.06);
+}
+html[data-theme="night"] .app-nav > .pointer-events-none {
+  height: 36px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, color-mix(in oklab, var(--accent) 28%, transparent), rgb(255 255 255 / 0.04));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 32%, transparent);
+}
+html[data-theme="night"] .app-nav > .pointer-events-none > span { display: none; }
+html[data-theme="night"] .app-nav button[aria-current="page"] > span:first-child {
+  background: linear-gradient(180deg, #c4b5fd, #7c5cff);
+  color: #fff;
+  box-shadow: 0 8px 16px -8px rgb(124 92 255 / 0.9);
+}
+html[data-theme="night"] .side-foot {
+  background: rgb(255 255 255 / 0.04);
+  backdrop-filter: blur(16px);
+  border-color: rgb(255 255 255 / 0.08);
+  border-radius: 14px;
+}
+
+html[data-theme="night"] .stage {
+  margin: 0;
+  background: transparent;
+  backdrop-filter: none;
+  border-color: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+html[data-theme="night"] .stage::before { opacity: 0; }
+html[data-theme="night"] .stage::after { display: none; }
+html[data-theme="night"] .hero-veil {
+  background: linear-gradient(180deg, rgb(0 0 0 / 0.45), rgb(7 7 8 / 0.88));
+}
+
+html[data-theme="night"] .panel,
+html[data-theme="night"] .stat-tile {
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0.02)), rgb(8 9 14 / 0.78);
+  border-color: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 18px 40px -24px rgb(0 0 0 / 0.8);
+  backdrop-filter: blur(18px);
+}
+html[data-theme="night"] .settings-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 20px;
+  align-items: start;
+}
+html[data-theme="night"] .settings-cols > section > .panel { margin-bottom: 0; }
+@media (max-width: 1080px) {
+  html[data-theme="night"] .settings-cols { grid-template-columns: 1fr; }
+}
+html[data-theme="night"] .build-tabs {
+  gap: 8px;
+  border-bottom: 0;
+  background: transparent;
+  padding-top: 14px;
+  padding-bottom: 4px;
+}
+html[data-theme="night"] .build-tabs > span { display: none; }
+html[data-theme="night"] .build-tabs button {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.05);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+html[data-theme="night"] .build-tabs button[data-state="active"] {
+  background: linear-gradient(180deg, #c4b5fd, #7c5cff);
+  color: #fff;
+  box-shadow: 0 8px 18px -10px rgb(124 92 255 / 0.9);
+}
+html[data-theme="night"] .panel:hover::after,
+html[data-theme="night"] .spot:hover::after { opacity: 1; }
+html[data-theme="night"] .lift {
+  transition: transform 280ms var(--ease-out), border-color 180ms, background-color 180ms;
+}
+html[data-theme="night"] .lift:hover {
+  transform: translateY(-2px);
+  border-color: rgb(255 255 255 / 0.2);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    0 18px 40px -22px rgb(0 0 0 / 0.8);
+}
+
+html[data-theme="night"] .ui-btn { border-radius: 999px; }
+html[data-theme="night"] .btn-primary {
+  font-weight: 650;
+  color: #fff;
+  background: linear-gradient(180deg, #b9a6ff, #7c5cff);
+  border-color: transparent !important;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.35),
+    0 10px 28px -10px rgb(124 92 255 / 0.85);
+}
+html[data-theme="night"] .btn-primary:not(:disabled):hover {
+  transform: translateY(-1px);
+  background: linear-gradient(180deg, #cbbdff, #8b6cff);
+  box-shadow:
+    0 0 0 4px rgb(139 108 255 / 0.22),
+    inset 0 1px 0 rgb(255 255 255 / 0.4),
+    0 16px 36px -10px rgb(124 92 255 / 0.9);
+}
+html[data-theme="night"] .icon-well {
+  color: var(--accent-strong);
+  background: color-mix(in oklab, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 30%, transparent);
+}
+html[data-theme="night"] .title-search,
+html[data-theme="night"] .stat-chip {
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.05);
+  backdrop-filter: blur(14px);
+  border-color: rgb(255 255 255 / 0.1);
+}
+html[data-theme="night"] .title-search:hover {
+  border-color: color-mix(in oklab, var(--accent) 55%, white);
+  box-shadow: 0 0 0 3px rgb(139 108 255 / 0.16);
+}
+html[data-theme="night"] .glass-pop {
+  background: rgb(16 16 18 / 0.88);
+  backdrop-filter: blur(24px);
+  border-color: rgb(255 255 255 / 0.1);
+  box-shadow: 0 24px 70px -20px rgb(0 0 0 / 0.85), inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+html[data-theme="night"] .chip {
+  height: 32px;
+  border-radius: 999px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: rgb(255 255 255 / 0.04);
+  backdrop-filter: blur(10px);
+}
+html[data-theme="night"] .chip[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+  border-color: color-mix(in oklab, var(--accent) 45%, transparent);
+  color: var(--accent-strong);
+}
 html[data-theme="dusk"] {
   --bg: #120c10;
   --bg-raised: #1a1016;
@@ -762,6 +966,12 @@ html[data-layout="top"] .app-side {
   padding: 0 0.5rem;
 }
 html[data-layout="top"] .app-side .brand { padding: 0.4rem 0.5rem; }
+html[data-layout="top"] .side-scroll {
+  flex-direction: row;
+  align-items: center;
+  overflow-x: auto;
+  min-width: 0;
+}
 html[data-layout="top"] .app-nav {
   flex: 1;
   flex-direction: row;

@@ -146,6 +146,7 @@ export const api = {
 
   // play
   play: (id: string, noMods = false) => invoke<Status>("play", { id, noMods }),
+  shortcutPlay: () => invoke<Status | null>("shortcut_play"),
   stop: () => invoke<Status>("stop"),
   runScript: (id: string, script: string) => invoke<void>("run_script", { id, script }),
   nvProfile: (id: string, mb: 1024 | 2048) => invoke<void>("nv_profile", { id, mb }),

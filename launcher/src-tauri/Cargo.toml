@@ -1,6 +1,6 @@
 [package]
 name = "tzvi-launcher"
-version = "0.3.6"
+version = "0.3.7"
 description = "TZ-VI Launcher"
 edition = "2021"
 license = "GPL-3.0-or-later"

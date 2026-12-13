@@ -60,7 +60,7 @@
     <!-- The search, in the middle of the bar. -->
     <button
       type="button"
-      class="absolute top-1/2 left-1/2 flex h-7 w-[min(460px,34vw)] -translate-x-1/2 -translate-y-1/2 items-center gap-2.5 rounded-lg border border-line bg-white/4 pr-1.5 pl-3 text-[12.5px] text-faint transition-colors duration-150 hover:border-line-strong hover:bg-white/6 hover:text-muted"
+      class="title-search absolute top-1/2 left-1/2 flex h-7 w-[min(460px,34vw)] -translate-x-1/2 -translate-y-1/2 items-center gap-2.5 rounded-lg border border-line bg-white/4 pr-1.5 pl-3 text-[12.5px] text-faint transition-colors duration-150 hover:border-line-strong hover:bg-white/6 hover:text-muted"
       title="Jump to a page, build, save or setting"
       onclick={() => (app.searchOpen = true)}
     >

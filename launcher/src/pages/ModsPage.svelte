@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { RefreshCw, Puzzle, FolderOpen, Check } from "@lucide/svelte";
+  import { RefreshCw, Puzzle, FolderOpen, Check, TriangleAlert } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
   import type { PwMod } from "$lib/types";
@@ -31,6 +31,10 @@
   </div>
 
   <div class="min-h-0 flex-1 overflow-y-auto px-8 pb-8">
+    <div class="mb-4 flex items-start gap-3 rounded-lg border border-bad/35 bg-bad/10 px-4 py-3 text-[13px] leading-snug text-bad">
+      <TriangleAlert class="mt-0.5 size-4 shrink-0" />
+      <p>This is every mod on the list. Each one is its author's, not the launcher's. Open its GitHub page and install it only if you trust it.</p>
+    </div>
     {#if build}
       <section class="panel mb-6 flex flex-wrap items-center gap-3 p-4">
         <div class="min-w-0 flex-1">

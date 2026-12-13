@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     CircleHelp,
+  MonitorPlay,
     Gamepad2,
     Unplug,
     Monitor,
@@ -56,6 +57,20 @@
         "Reconnect the pad, check joy.cpl, then start from this launcher.",
       ],
       note: "PC Setup warns when Steam is running. The same advice applies to every PortWatch build.",
+    },
+    {
+      id: "steam-shortcut",
+      icon: MonitorPlay,
+      title: "Start a build from Steam or a desktop shortcut",
+      lead: "The same start as Play, including the Series S or Series X choice for that one start. The console you saved in the launcher stays as it is.",
+      steps: [
+        "In Steam: Add a Game → Add a Non-Steam Game, and pick TZ-VI Launcher.exe.",
+        "In that game's Properties, Launch Options, put: --play vodka --console x --exit-on-close",
+        "--play is the installed build's id, its name, or the repository name (vodka, larp, larpcity).",
+        "--console s is Series S. --console x is Series X. Leave it off to use the saved choice.",
+        "--exit-on-close shuts the launcher when the game ends, so Steam sees the session end.",
+      ],
+      note: "A desktop shortcut uses the same line after the exe. The build has to be installed already.",
     },
   ];
 </script>

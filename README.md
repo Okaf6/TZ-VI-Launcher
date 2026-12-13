@@ -17,16 +17,15 @@
 ## The window
 
 <p align="center">
-<img src="docs/screens/InstalledBuilds.png" alt="A build's page: PortWatch's numbers and your own sessions" width="48%">
+<img src="docs/screens/PlayOverview.png" alt="A build's overview" width="48%">
 <img src="docs/screens/Builds.png" alt="Every build PortWatch tracks" width="48%">
 </p>
 <p align="center">
-<img src="docs/screens/Mods.png" alt="PortWatch's mods" width="48%">
+<img src="docs/screens/Mods.png" alt="Mods for the selected build" width="48%">
 <img src="docs/screens/Sessions.png" alt="Sessions and their frame rates" width="48%">
 </p>
 <p align="center">
-<img src="docs/screens/PortWatch.png" alt="PortWatch's scores" width="48%">
-<img src="docs/screens/System.png" alt="What this PC has" width="48%">
+<img src="docs/screens/LaunchSettings.png" alt="The build menu" width="48%">
 </p>
 
 ## Requirements
@@ -93,7 +92,3 @@ which is not in the repository; without it the launcher builds with none.
 `%LOCALAPPDATA%\tzvi-launcher`: `launcher.json` (your choices), `cache\` (PortWatch and GitHub
 answers), and `builds\<build>\`. Each build has `app\` (what runs, with its own cache, data and
 logs) and, if made here, `src\` and `target\`.
-
-
-
-4382

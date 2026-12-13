@@ -15,12 +15,12 @@
 <div
   role="radiogroup"
   aria-label={label}
-  class="relative inline-grid h-8 auto-cols-fr grid-flow-col items-center rounded-md border border-line bg-card p-0.5"
+  class="ui-seg relative inline-grid h-8 auto-cols-fr grid-flow-col items-center rounded-full border border-line bg-white/5 p-0.5"
 >
   {#if index >= 0}
     <span
       aria-hidden="true"
-      class="absolute top-0.5 bottom-0.5 left-0.5 rounded border border-accent/50 bg-accent/18 transition-transform duration-300 ease-[var(--ease-out)]"
+      class="absolute top-0.5 bottom-0.5 left-0.5 rounded-full bg-white/10 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)] transition-transform duration-300 ease-[var(--ease-out)]"
       style:width="calc((100% - 4px) / {options.length})"
       style:transform="translateX({index * 100}%)"
     ></span>

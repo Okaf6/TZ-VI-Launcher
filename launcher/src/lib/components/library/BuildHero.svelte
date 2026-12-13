@@ -99,23 +99,23 @@
   const item = "flex h-8 cursor-default items-center gap-2.5 rounded-md px-2.5 text-[13px] outline-none transition-colors data-highlighted:bg-accent/18 data-disabled:opacity-40";
 </script>
 
-<section class="relative h-44 shrink-0 overflow-hidden">
+<section class="@container relative min-h-44 shrink-0 overflow-hidden">
   <!-- The art fades out at the bottom into the stage, so the page runs on under it. -->
   <div class="absolute inset-0 [mask-image:linear-gradient(to_bottom,black_55%,transparent)]">
     <Cover name={inst.name} {art} title tile={false} onShape={(w) => (square = !w)} class="ken-burns absolute inset-0" />
   </div>
-  <div class="absolute inset-0 bg-linear-to-r from-black/75 via-black/20 to-transparent"></div>
+  <div class="hero-veil absolute inset-0 bg-linear-to-r from-black/75 via-black/45 to-black/25"></div>
   <div class="absolute inset-x-0 bottom-0 h-28 bg-linear-to-t from-[var(--stage)] to-transparent"></div>
   <span class="shine-once"></span>
 
-  <div class="relative flex h-full items-end gap-5 px-8 pb-4">
+  <div class="relative flex flex-col gap-4 px-6 py-5 @[720px]:flex-row @[720px]:items-end @[720px]:px-8">
     {#if square && artSrc}
       <div class="relative size-16 shrink-0 animate-[rise_600ms_var(--ease-out)_both] overflow-hidden rounded-xl shadow-[0_18px_40px_-14px_rgb(0_0_0/0.9)] ring-1 ring-white/20">
         <img src={artSrc} alt="" class="size-full object-cover" />
         <div class="absolute inset-0 bg-linear-to-tr from-black/20 via-transparent to-white/12"></div>
       </div>
     {/if}
-    <div class="min-w-0 flex-1 animate-[rise_600ms_var(--ease-out)_both]">
+    <div class="min-w-0 w-full flex-1 animate-[rise_600ms_var(--ease-out)_both]">
       <div class="flex flex-wrap items-center gap-2">
         {#if running}<Badge tone="ok"><span class="live-dot size-1.5 rounded-full bg-ok"></span>Running {duration(now - (app.status?.started ?? now))}</Badge>{/if}
         {#if update?.available}
@@ -126,11 +126,11 @@
         {#if inst.kind === "source"}<Badge><Code class="size-3" />Built from source</Badge>{/if}
         {#if inst.kind === "import"}<Badge>Imported</Badge>{/if}
       </div>
-      <h1 class="mt-1 truncate font-display text-[42px] leading-[0.9] font-bold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgb(0_0_0/0.6)]">{inst.name}</h1>
-      <p class="mt-2 flex items-center gap-2 text-sm text-white/70">
-        <span>{inst.version}</span><span class="text-white/30">·</span>
+      <h1 class="mt-1 font-display text-[32px] leading-[0.95] font-bold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgb(0_0_0/0.6)] @[720px]:text-[40px]">{inst.name}</h1>
+      <p class="mt-2 text-sm text-white/85">{running ? "Playing now" : "Ready to play"} · {inst.version}</p>
+      <p class="mt-0.5 flex min-w-0 items-center gap-2 text-[12px] text-white/55">
         {#if inst.repo}
-          <button type="button" class="flex items-center gap-1 hover:text-white" onclick={() => void app.run(() => api.openUrl(repoPage(inst.repo)))}>
+          <button type="button" class="flex min-w-0 items-center gap-1 truncate hover:text-white" onclick={() => void app.run(() => api.openUrl(repoPage(inst.repo)))}>
             {inst.repo}<ExternalLink class="size-3" />
           </button>
         {:else}
@@ -139,7 +139,7 @@
       </p>
     </div>
 
-    <div class="flex items-center gap-2.5 animate-[rise_600ms_var(--ease-out)_160ms_both]">
+    <div class="flex w-full flex-wrap items-center gap-2 animate-[rise_600ms_var(--ease-out)_160ms_both] @[720px]:w-auto @[720px]:justify-end">
       <div title="Which console the game thinks it runs on. Series S is lighter on the card.">
         <Segmented
           label="Console"
@@ -159,7 +159,7 @@
         <Button
           variant="primary"
           size="lg"
-          class="min-w-36"
+          class="min-w-52 !h-12 px-8 text-[15px]"
           busy={app.starting === inst.id}
           disabled={otherRunning}
           title={otherRunning ? "Another build is running" : undefined}
@@ -182,7 +182,7 @@
       {/if}
 
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger class="press grid size-10 place-items-center rounded-md border border-white/12 bg-black/50 text-white/80 backdrop-blur-md transition-colors hover:bg-black/45 hover:text-white" aria-label="More">
+        <DropdownMenu.Trigger class="press grid size-12 place-items-center rounded-full border border-white/12 bg-black/50 text-white/80 backdrop-blur-md transition-colors hover:bg-black/45 hover:text-white" aria-label="More">
           <MoreHorizontal class="size-4" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>

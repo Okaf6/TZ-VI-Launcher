@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { ExternalLink, Info, LayoutList, Puzzle, Save, History, Terminal, Radar, FolderOpen, RefreshCw, ShieldCheck, ArrowUpCircle, CircleCheck, ScrollText, LifeBuoy, CircleHelp } from "@lucide/svelte";
+  import { ExternalLink, Info, LayoutList, Puzzle, Save, History, Terminal, Radar, FolderOpen, RefreshCw, ShieldCheck, ArrowUpCircle, CircleCheck, ScrollText, LifeBuoy, CircleHelp, ChevronDown } from "@lucide/svelte";
   import type { Component } from "svelte";
   import { api } from "$lib/api/commands";
   import { app, type Route } from "$lib/stores/app.svelte";
-  import { duration } from "$lib/services/format";
+  import { dateOf, duration } from "$lib/services/format";
+  import type { ReleaseNote } from "$lib/types";
+  import Markdown from "$lib/components/ui/Markdown.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import Badge from "$lib/components/ui/Badge.svelte";
   import GithubMark from "$lib/components/ui/GithubMark.svelte";
 
   const repo = "https://github.com/Okaf6/TZ-VI-Launcher";
@@ -37,6 +40,57 @@
     checking = false;
   }
   const up = $derived(app.launcherUpdate);
+
+  let notesOpen = $state(false);
+  let notes = $state<ReleaseNote[]>([]);
+  let notesLoading = $state(false);
+  let notesFailed = $state("");
+  let notesAt = $state(0);
+  let notesLoaded = false;
+
+  function minor(tag: string): string {
+    const m = tag.replace(/^v/i, "").match(/^(\d+\.\d+)/);
+    return m?.[1] ?? "Other";
+  }
+  const noteGroups = $derived.by(() => {
+    const order: string[] = [];
+    const map = new Map<string, ReleaseNote[]>();
+    for (const n of notes) {
+      const g = minor(n.tag);
+      if (!map.has(g)) {
+        map.set(g, []);
+        order.push(g);
+      }
+      map.get(g)?.push(n);
+    }
+    return order.map((g) => ({ label: g, items: map.get(g) ?? [] }));
+  });
+  const note = $derived(notes[notesAt] ?? null);
+
+  async function loadNotes(force = false) {
+    notesLoading = true;
+    notesFailed = "";
+    const list = await api.releaseNotes(null, force).catch((e: unknown) => {
+      notesFailed = e instanceof Error ? e.message : "GitHub did not answer";
+      return [] as ReleaseNote[];
+    });
+    notes = list;
+    if (notesAt >= list.length) notesAt = 0;
+    notesLoaded = true;
+    notesLoading = false;
+  }
+
+  function openNotes() {
+    notesOpen = true;
+    if (!notesLoaded) void loadNotes();
+    queueMicrotask(() => document.querySelector("[data-jump='release-notes']")?.scrollIntoView({ block: "center" }));
+  }
+
+  $effect(() => {
+    if (!app.notesAsk) return;
+    app.notesAsk = false;
+    openNotes();
+  });
 </script>
 
 <div class="page-glow h-full overflow-y-auto px-8 pt-8 pb-10">
@@ -67,12 +121,64 @@
     </div>
     <div class="relative flex flex-wrap items-center gap-2 border-t border-line bg-black/20 px-8 py-3">
       <Button size="sm" onclick={() => void app.run(() => api.openUrl(repo))}><GithubMark />GitHub</Button>
-      <Button size="sm" variant="ghost" onclick={() => void app.showNotes(null)}><ScrollText class="size-3.5" />Release notes</Button>
+      <Button size="sm" variant="ghost" onclick={() => (notesOpen ? (notesOpen = false) : openNotes())}><ScrollText class="size-3.5" />Release notes</Button>
       <Button size="sm" variant="ghost" onclick={() => void app.run(() => api.openUrl(`${repo}/releases`))}>Releases<ExternalLink class="size-3" /></Button>
       <Button size="sm" variant="ghost" onclick={() => void app.run(() => api.openUrl(`${repo}/issues`))}>Report a problem<ExternalLink class="size-3" /></Button>
       <span class="flex-1"></span>
       <Button size="sm" variant="ghost" busy={checking} onclick={() => void check()}><RefreshCw class="size-3.5" />Check for updates</Button>
     </div>
+  </section>
+
+  <section class="panel mb-5 overflow-hidden" data-jump="release-notes">
+    <button type="button" class="flex w-full items-center gap-3 px-5 py-4 text-left" aria-expanded={notesOpen} onclick={() => (notesOpen ? (notesOpen = false) : openNotes())}>
+      <ScrollText class="size-4 text-muted" />
+      <span class="min-w-0 flex-1">
+        <span class="block font-display text-[18px] leading-tight font-bold tracking-wide uppercase">Release notes</span>
+        <span class="mt-0.5 block text-[12.5px] text-muted">What changed in each version of the launcher.</span>
+      </span>
+      <ChevronDown class="size-4 text-muted transition-transform duration-200 {notesOpen ? 'rotate-180' : ''}" />
+    </button>
+    {#if notesOpen}
+      <div class="border-t border-line px-5 py-4">
+        {#if notesFailed && notes.length === 0}
+          <p class="text-[13px] text-bad">{notesFailed}</p>
+          <Button class="mt-3" size="sm" onclick={() => void loadNotes(true)}>Try again</Button>
+        {:else if notesLoading && notes.length === 0}
+          <div class="h-24 skeleton rounded-md"></div>
+        {:else if notes.length === 0}
+          <p class="text-[13px] text-muted">No releases were found.</p>
+        {:else}
+          <div class="flex flex-col gap-4 lg:flex-row">
+            <div class="flex shrink-0 gap-1 overflow-x-auto lg:w-48 lg:flex-col lg:overflow-y-auto lg:max-h-80">
+              {#each noteGroups as g (g.label)}
+                <p class="hidden px-2 pt-2 text-[11px] text-faint lg:block">{g.label}</p>
+                {#each g.items as n (n.key)}
+                  {@const i = notes.indexOf(n)}
+                  <button type="button" class="flex shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left lg:w-full {i === notesAt ? 'bg-white/6 text-fg' : 'text-muted hover:bg-white/4 hover:text-fg'}" onclick={() => (notesAt = i)}>
+                    <span class="min-w-0 flex-1 truncate text-[13px] font-medium">{n.tag}</span>
+                    {#if i === 0}<Badge tone="accent">Latest</Badge>{/if}
+                    {#if n.installed}<Badge tone="ok">Installed</Badge>{/if}
+                  </button>
+                {/each}
+              {/each}
+            </div>
+            {#if note}
+              <div class="min-w-0 flex-1 lg:max-h-80 lg:overflow-y-auto">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="font-display text-[22px] leading-none font-bold">{note.tag}</p>
+                  <Button size="sm" variant="ghost" busy={notesLoading} onclick={() => void loadNotes(true)}><RefreshCw class="size-3.5" /></Button>
+                  {#if note.url}<Button size="sm" variant="ghost" onclick={() => void app.run(() => api.openUrl(note.url))}>On GitHub<ExternalLink class="size-3" /></Button>{/if}
+                </div>
+                <p class="mt-1 text-[11px] text-faint">{note.published ? dateOf(note.published) : "Undated"}</p>
+                <div class="mt-3">
+                  {#if note.body.trim()}<Markdown text={note.body} />{:else}<p class="text-[13px] text-muted">This release has no notes.</p>{/if}
+                </div>
+              </div>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {/if}
   </section>
 
   <!-- Your numbers. -->

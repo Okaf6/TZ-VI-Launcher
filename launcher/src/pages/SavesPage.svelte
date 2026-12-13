@@ -46,6 +46,14 @@
     if (v) view = v;
   }
 
+  async function copyOnto(s: SaveInfo, id: string) {
+    const name = app.installs.find((i) => i.id === id)?.name ?? id;
+    const v = await app.run(() => api.saveApply(s.id, id));
+    if (!v) return;
+    view = await app.run(() => api.saves(build || null));
+    if (view) toasts.show(`Copied onto ${name}. What was there is in that build's backups.`, "ok");
+  }
+
   async function importWith(fn: () => Promise<SavesView>, what: string) {
     const before = view?.kept.length ?? 0;
     importing = what;
@@ -300,6 +308,8 @@
             onRename={(n) => rename(s, n)}
             onExport={() => void exportSave(s.id)}
             onPicture={(clear) => void picture(s, clear)}
+            copyTo={shared ? [] : app.installs.filter((i) => i.id !== build).map((i) => ({ id: i.id, name: i.name }))}
+            onCopy={(id) => void copyOnto(s, id)}
           />
         {/each}
       </div>

@@ -59,6 +59,7 @@ class AppStore {
       if (id === null) toasts.show("The game closed. The session is in Sessions.");
     });
     void this.checkUpdates();
+    void this.playShortcut();
     void this.loadSessions();
     window.setTimeout(() => void this.checkLauncher(), 4000);
     window.setTimeout(() => void this.checkNotes(), 2500);
@@ -161,6 +162,16 @@ class AppStore {
   /** Id of the build being started, for the button's spinner. */
   starting = $state<string | null>(null);
 
+  /** `--play <id>` on the exe: start that build once. A normal open does nothing. */
+  async playShortcut() {
+    try {
+      const s = await api.shortcutPlay();
+      if (s) this.apply(s);
+    } catch (e) {
+      toasts.show(errorText(e), "bad");
+    }
+  }
+
   async play(id: string, noMods = false) {
     if (!this.status?.game_ok) {
       toasts.show("Pick the game folder first. It is the folder with the game's files.", "bad");
@@ -230,8 +241,16 @@ class AppStore {
 
   /** Release notes not shown yet (after an update), for the What's new window. */
   notes = $state<ReleaseNote[]>([]);
-  /** Notes asked for by hand (About, a build page), shown in the same window. */
+  /** Notes asked for by hand (a build page), shown in the same window. */
   notesManual = $state<ReleaseNote[] | null>(null);
+  /** About opens its release-notes section. */
+  notesAsk = $state(false);
+
+  /** Copies a folder the user already has. It does not have to be on PortWatch. */
+  async importFolder() {
+    const id = await this.run(() => api.importBuild());
+    if (id) toasts.show("Copying that folder. It shows in the sidebar when the copy finishes.", "ok");
+  }
 
   async checkNotes() {
     const n = await api.notesPending().catch(() => null);

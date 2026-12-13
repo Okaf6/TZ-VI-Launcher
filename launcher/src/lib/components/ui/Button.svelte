@@ -32,7 +32,7 @@
   {...rest}
   disabled={disabled || busy}
   aria-busy={busy}
-  class="inline-flex shrink-0 items-center justify-center press rounded-md border font-semibold whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform,filter] duration-200 disabled:opacity-45 disabled:saturate-50 {variants[variant]} {sizes[size]} {extra}"
+  class="ui-btn inline-flex shrink-0 items-center justify-center press rounded-full border font-semibold whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform,filter] duration-200 disabled:opacity-45 disabled:saturate-50 {variants[variant]} {sizes[size]} {extra}"
 >
   {#if busy}
     <span class="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true"></span>

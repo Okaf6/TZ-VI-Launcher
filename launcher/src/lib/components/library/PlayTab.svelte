@@ -1,9 +1,15 @@
 <!-- The selected build's Play tab: story, how it runs here, recent sessions, and the pages for it. -->
 <script lang="ts">
-  import { Puzzle, Save, Terminal, FolderOpen, Gauge, Trophy, ChevronRight, BookOpen, LifeBuoy, ScrollText } from "@lucide/svelte";
+  import { DropdownMenu } from "bits-ui";
+  import { Plus, FolderOpen, ChevronRight, LifeBuoy, LayoutList, FolderInput } from "@lucide/svelte";
+  import { installArt } from "$lib/stores/images.svelte";
+  import Cover from "$lib/components/ui/Cover.svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
   import { changes } from "$lib/stores/changes.svelte";
+  import { portwatch } from "$lib/stores/portwatch.svelte";
+  import { system } from "$lib/stores/system.svelte";
+  import { blockOf, modeOf, reported, scoreOf } from "$lib/services/portwatch";
   import { ago, nowSeconds, duration, num, dateTimeOfEpoch } from "$lib/services/format";
   import type { Install, LivePlay, SavesView, Session } from "$lib/types";
   import { CHAPTERS, chapterFill, currentStory, type StoryPlace } from "$lib/services/story";
@@ -25,18 +31,6 @@
   const playing = $derived(app.running === inst.id);
   const history = $derived(app.sessionsOf(inst.id));
   const last = $derived(history[0] ?? null);
-  const bars = $derived(history.filter((x) => x.fps.avg !== null).slice(0, 16).reverse());
-  const barTop = $derived(Math.max(60, ...bars.map((b) => b.fps.avg ?? 0)));
-  const perf = $derived.by(() => {
-    const withFps = history.filter((x) => x.fps.avg !== null);
-    const avg = withFps.length ? withFps.reduce((a, x) => a + (x.fps.avg ?? 0), 0) / withFps.length : null;
-    return {
-      avg,
-      best: withFps.reduce<number | null>((a, x) => Math.max(a ?? 0, x.fps.avg ?? 0), null),
-      played: history.reduce((a, x) => a + Math.max(0, x.ended - x.started), 0),
-      crashes: history.filter((x) => x.ended_how === "crashed").length,
-    };
-  });
   const story = $derived.by((): { title: string; at: StoryPlace | null; slots: number } => {
     const found = currentStory(saves?.current ?? []);
     return { title: found.title, at: found.at, slots: (saves?.current ?? []).filter((s) => s.name.startsWith("SARC")).length };
@@ -49,6 +43,28 @@
     return { title: `${hit?.title ?? "The game stopped"}${mods}`, means: hit?.means ?? "The run ended before the game closed it." };
   });
   const tone = (v: number | null | undefined) => (v == null ? "var(--text-faint)" : v >= 30 ? "var(--ok)" : v >= 24 ? "var(--warn)" : "var(--bad)");
+  /** The same short list Builds shows for this card. One line here, so Play stays the story and the last run. */
+  const cardLine = $derived.by(() => {
+    const v = system.vendor === "nvidia" || system.vendor === "amd" ? system.vendor : "";
+    if (!v) return null;
+    const ranked = portwatch.list
+      .filter((e) => {
+        if (!e.pw || blockOf(portwatch.data, e)) return false;
+        const m = modeOf(e.pw, "best");
+        return reported(m?.byVendor, v) && reported(m?.byOs, "windows");
+      })
+      .sort((a, b) => (scoreOf(modeOf(b.pw, "best")) ?? 0) - (scoreOf(modeOf(a.pw, "best")) ?? 0))
+      .slice(0, 4);
+    const top = ranked[0];
+    if (!top) return null;
+    const here = ranked.find((e) => app.installFor(e.key, e.repo)?.id === inst.id);
+    if (here) return { here: true, name: here.name, score: scoreOf(modeOf(here.pw, "best")) };
+    return { here: false, name: top.name, score: scoreOf(modeOf(top.pw, "best")) };
+  });
+
+  $effect(() => {
+    if (!portwatch.data && !portwatch.loading) void portwatch.load();
+  });
 
   $effect(() => {
     const id = inst.id;
@@ -97,120 +113,97 @@
     </button>
   {/if}
 
-  <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-4 max-lg:grid-cols-1">
-    <section class="panel p-5">
-      <p class="eyebrow flex items-center gap-2"><BookOpen class="size-3.5" />Story</p>
+  <section class="panel px-4 py-3">
+    <div class="flex items-baseline gap-3">
+      <p class="min-w-0 flex-1 truncate font-display text-[22px] leading-none font-bold tracking-wide uppercase">{story.at?.name ?? (story.title || "No story yet")}</p>
+      {#if story.at?.pct != null}<p class="num text-[22px] leading-none text-accent-strong">{story.at.pct}%</p>{/if}
+    </div>
+    <p class="mt-1 text-[12px] text-muted">
       {#if story.at}
-        <div class="mt-2 flex items-end gap-4">
-          <p class="min-w-0 flex-1 truncate font-display text-[30px] leading-none font-bold tracking-wide uppercase">{story.at.name}</p>
-          {#if story.at.pct != null}
-            <p class="num text-[36px] leading-none text-accent-strong">{story.at.pct}<span class="eyebrow ml-0.5">%</span></p>
-          {/if}
+        Chapter {story.at.chapter} of 5 · {story.slots} save {story.slots === 1 ? "slot" : "slots"}
+      {:else}
+        Play once and the autosave marks the chapter.
+      {/if}
+    </p>
+    <div class="mt-2.5 flex gap-1">
+      {#each CHAPTERS as c (c.n)}
+        {@const fill = chapterFill(c.n, story.at)}
+        <div class="h-1.5 flex-1 overflow-hidden rounded-sm bg-white/8" title="Chapter {c.n}">
+          <div class="h-full {fill === 100 ? 'bg-ok' : 'bg-accent'} transition-[width] duration-700" style:width="{fill}%"></div>
         </div>
-        <p class="mt-1.5 text-[12.5px] text-muted">Chapter {story.at.chapter} of 5{#if story.at.pct != null} · the save says {story.at.pct}%{:else} · mission {story.at.index} of {story.at.total}{/if}</p>
-      {:else}
-        <p class="mt-2 font-display text-[30px] leading-none font-bold tracking-wide uppercase">{story.title || "No story yet"}</p>
-        <p class="mt-1.5 text-[12.5px] text-muted">{story.title ? `This autosave is not one of the ${CHAPTERS.reduce((a, c) => a + c.count, 0)} story missions.` : "Play, and the autosave marks where you are in the five chapters."}</p>
-      {/if}
-      <div class="mt-5 grid grid-cols-5 gap-2">
-        {#each CHAPTERS as c (c.n)}
-          {@const fill = chapterFill(c.n, story.at)}
-          {@const here = story.at?.chapter === c.n}
-          <div class="rounded-md border px-2.5 py-2 {here ? 'border-accent/50 bg-accent/8' : 'border-line bg-white/2'}">
-            <div class="flex items-baseline">
-              <p class="num flex-1 text-[18px] leading-none {here ? 'text-fg' : fill === 100 ? 'text-ok' : 'text-faint'}">CH {c.n}</p>
-              <p class="text-[10px] text-faint tabular">{c.count}</p>
-            </div>
-            <div class="mt-2 h-1 overflow-hidden rounded-sm bg-white/8">
-              <div class="h-full {fill === 100 ? 'bg-ok' : 'bg-accent'} transition-[width] duration-700" style:width="{fill}%"></div>
-            </div>
-          </div>
-        {/each}
-      </div>
-      <div class="mt-4 flex items-center gap-2 text-[12px] text-muted">
-        <Save class="size-3.5" />{story.slots} save {story.slots === 1 ? "slot" : "slots"}
-        <span class="flex-1"></span>
-        <button type="button" class="flex items-center gap-1 font-semibold text-fg hover:text-accent-strong" title="Open the folder this build's save is in" onclick={() => void app.run(() => api.openSaves(inst.id))}><FolderOpen class="size-3.5" />Save folder</button>
-        <button type="button" class="flex items-center gap-1 font-semibold text-fg hover:text-accent-strong" onclick={() => app.open("saves")}>Jump to a chapter<ChevronRight class="size-3.5" /></button>
-      </div>
-    </section>
-
-    <section class="panel flex flex-col p-5">
-      <p class="eyebrow flex items-center gap-2"><Gauge class="size-3.5" />Performance here</p>
-      <div class="mt-2 grid grid-cols-3 gap-3">
-        <div><p class="num text-[30px] leading-none" style:color={tone(perf.avg)}>{num(perf.avg)}</p><p class="eyebrow mt-1">avg fps</p></div>
-        <div><p class="num text-[30px] leading-none" style:color={tone(perf.best)}>{num(perf.best)}</p><p class="eyebrow mt-1 flex items-center gap-1"><Trophy class="size-3" />best</p></div>
-        <div><p class="num text-[30px] leading-none">{perf.played ? duration(perf.played) : "—"}</p><p class="eyebrow mt-1">played</p></div>
-      </div>
-      {#if bars.length}
-        <div class="relative mt-4 flex h-20 flex-1 items-end gap-1.5" title="Average fps of each session, oldest to newest. The line is 30.">
-          <div class="pointer-events-none absolute inset-x-0 border-t border-dashed border-warn/50" style:bottom="{(30 / barTop) * 100}%"></div>
-          {#each bars as b, k (b.started)}
-            <button
-              type="button"
-              class="grow-y relative max-w-7 flex-1 rounded-t-sm opacity-85 transition-opacity hover:opacity-100"
-              style="--i: {k}; background: {tone(b.fps.avg)}; height: {Math.max(4, ((b.fps.avg ?? 0) / barTop) * 100)}%"
-              title="{num(b.fps.avg)} fps · {dateTimeOfEpoch(b.started)}"
-              aria-label="Session of {dateTimeOfEpoch(b.started)}"
-              onclick={() => (opened = b)}
-            ></button>
-          {/each}
-        </div>
-      {:else}
-        <p class="mt-4 grid flex-1 place-items-center rounded-md border border-dashed border-line py-6 text-[12.5px] text-faint">Play once and the frame rate shows here.</p>
-      {/if}
-      {#if perf.crashes}
-        <p class="mt-2 text-[11px] text-bad">{perf.crashes} {perf.crashes === 1 ? "crash" : "crashes"} recorded</p>
-      {/if}
-    </section>
-
-    <section class="panel self-start p-0">
-      <div class="flex items-center px-4 pt-3.5 pb-2">
-        <p class="eyebrow flex-1">Recent sessions</p>
-        <button type="button" class="text-[11px] font-semibold text-muted hover:text-fg" onclick={() => app.open("sessions")}>All</button>
-      </div>
-      {#each history.slice(0, 4) as x (x.started)}
-        <button type="button" onclick={() => (opened = x)} class="group flex w-full items-center gap-3 border-t border-line px-4 py-2.5 text-left hover:bg-white/3">
-          <span class="h-6 w-1 shrink-0 rounded-sm" style:background={tone(x.fps.avg)}></span>
-          <span class="min-w-0 flex-1">
-            <span class="block truncate text-[12.5px] font-semibold">{dateTimeOfEpoch(x.started)}</span>
-            <span class="block text-[11px] text-faint">{duration(x.ended - x.started)} · {ago(now - x.ended)} · <span class={x.ended_how === "crashed" ? "text-bad" : ""}>{x.ended_how}</span></span>
-          </span>
-          <span class="num text-[20px]" style:color={tone(x.fps.avg)}>{num(x.fps.avg)}</span>
-          <ChevronRight class="size-3.5 text-faint group-hover:text-fg" />
-        </button>
-      {:else}
-        <p class="border-t border-line px-4 py-4 text-[12.5px] text-faint">No sessions yet.</p>
       {/each}
-    </section>
+    </div>
+    <div class="mt-2 flex gap-4 text-[12px] font-semibold text-muted">
+      <button type="button" class="hover:text-fg" onclick={() => void app.run(() => api.openSaves(inst.id))}><FolderOpen class="mr-1 inline size-3.5" />Save folder</button>
+      <button type="button" class="hover:text-fg" onclick={() => app.open("saves")}>Jump to a chapter</button>
+      <button type="button" class="hover:text-fg" onclick={() => onTab("overview")}>Frame rate</button>
+    </div>
+  </section>
 
-    <section class="grid grid-cols-2 content-start gap-2 self-start">
-      <button type="button" onclick={() => app.open("saves")} class="panel lift group flex items-center gap-3 px-3.5 py-3 text-left">
-        <span class="grid size-8 shrink-0 place-items-center rounded-md border border-line bg-white/3 text-muted"><Save class="size-4" /></span>
-        <span class="min-w-0"><span class="block font-display text-[15px] leading-tight font-bold tracking-wide uppercase">Saves</span><span class="block truncate text-[11px] text-faint">Chapters, import, export</span></span>
+  <section>
+    <div class="mb-2 flex items-baseline gap-3">
+      <p class="eyebrow flex-1">Your builds</p>
+      {#if cardLine}
+        <p class="text-[12px] text-muted">
+          {#if cardLine.here}In the top four on this card{:else}{cardLine.name} ranks highest on this card{/if}
+        </p>
+      {/if}
+    </div>
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
+      {#each app.installs as i (i.id)}
+        {@const on = i.id === inst.id}
+        <button
+          type="button"
+          onclick={() => { if (!on) void app.select(i.id); }}
+          class="panel overflow-hidden p-0 text-left {on ? 'ring-1 ring-accent ring-inset' : 'hover:border-line-strong'}"
+        >
+          <span class="relative block h-20 overflow-hidden">
+            <Cover name={i.name} art={installArt(i.id, i.repo)} tile={false} class="absolute inset-0" />
+            <span class="absolute inset-0 bg-linear-to-t from-black/80 via-black/15 to-transparent"></span>
+            <span class="absolute right-2 bottom-2 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white/90">{i.version}</span>
+          </span>
+          <span class="block px-3 py-2.5">
+            <span class="block truncate text-[14px] font-semibold">{i.name}</span>
+            <span class="mt-0.5 block truncate text-[12px] {app.running === i.id ? 'text-ok' : 'text-faint'}">{app.running === i.id ? "Playing now" : on ? "Ready" : "Switch"}</span>
+          </span>
+          {#if on}<span class="block h-[3px] bg-linear-to-r from-accent to-accent-2"></span>{/if}
+        </button>
+      {/each}
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger class="panel flex min-h-[132px] w-full flex-col items-start justify-center gap-1 border-dashed px-4 py-3 text-left text-muted hover:border-line-strong hover:text-fg">
+          <span class="grid size-9 place-items-center rounded-full border border-dashed border-line"><Plus class="size-4" /></span>
+          <span class="mt-1 block text-[14px] font-semibold text-fg">Add a build</span>
+          <span class="block text-[12px] text-faint">PortWatch, or a folder you already have</span>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content align="start" sideOffset={6} class="z-50 w-64 rounded-lg glass-pop p-1 animate-pop-in">
+            <DropdownMenu.Item class="flex h-8 cursor-default items-center gap-2.5 rounded-md px-2.5 text-[13px] outline-none data-highlighted:bg-accent/18" onSelect={() => app.open("builds")}><LayoutList class="size-4 text-muted" />From the PortWatch list</DropdownMenu.Item>
+            <DropdownMenu.Item class="flex h-8 cursor-default items-center gap-2.5 rounded-md px-2.5 text-[13px] outline-none data-highlighted:bg-accent/18" onSelect={() => void app.importFolder()}><FolderInput class="size-4 text-muted" />From a folder on this PC</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    </div>
+  </section>
+
+  <section class="panel p-0">
+    <div class="flex items-center px-4 pt-3.5 pb-2">
+      <p class="eyebrow flex-1">Recent sessions</p>
+      <button type="button" class="text-[11px] font-semibold text-muted hover:text-fg" onclick={() => app.open("sessions")}>All</button>
+    </div>
+    {#each history.slice(0, 4) as x (x.started)}
+      <button type="button" onclick={() => (opened = x)} class="group flex w-full items-center gap-3 border-t border-line px-4 py-2.5 text-left hover:bg-white/3">
+        <span class="h-6 w-1 shrink-0 rounded-sm" style:background={tone(x.fps.avg)}></span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate text-[12.5px] font-semibold">{dateTimeOfEpoch(x.started)}</span>
+          <span class="block text-[11px] text-faint">{duration(x.ended - x.started)} · {ago(now - x.ended)} · <span class={x.ended_how === "crashed" ? "text-bad" : ""}>{x.ended_how}</span></span>
+        </span>
+        <span class="num text-[20px]" style:color={tone(x.fps.avg)}>{num(x.fps.avg)}</span>
+        <ChevronRight class="size-3.5 text-faint group-hover:text-fg" />
       </button>
-      <button type="button" onclick={() => onTab("mods")} class="panel lift group flex items-center gap-3 px-3.5 py-3 text-left">
-        <span class="grid size-8 shrink-0 place-items-center rounded-md border border-line bg-white/3 text-muted"><Puzzle class="size-4" /></span>
-        <span class="min-w-0"><span class="block font-display text-[15px] leading-tight font-bold tracking-wide uppercase">Mods</span><span class="block truncate text-[11px] text-faint">{inst.mods.length} installed · profiles</span></span>
-      </button>
-      <button type="button" onclick={() => app.open("console")} class="panel lift group flex items-center gap-3 px-3.5 py-3 text-left">
-        <span class="grid size-8 shrink-0 place-items-center rounded-md border border-line bg-white/3 text-muted"><Terminal class="size-4" /></span>
-        <span class="min-w-0"><span class="block font-display text-[15px] leading-tight font-bold tracking-wide uppercase">Console</span><span class="block truncate text-[11px] text-faint">Game and mod logs</span></span>
-      </button>
-      <button type="button" onclick={() => app.open("crash")} class="panel lift group flex items-center gap-3 px-3.5 py-3 text-left">
-        <span class="grid size-8 shrink-0 place-items-center rounded-md border border-line bg-white/3 text-muted"><LifeBuoy class="size-4" /></span>
-        <span class="min-w-0"><span class="block font-display text-[15px] leading-tight font-bold tracking-wide uppercase">Crash helper</span><span class="block truncate text-[11px] text-faint">{perf.crashes ? `${perf.crashes} crashes to look at` : "Codes and fixes"}</span></span>
-      </button>
-      <button type="button" onclick={() => void app.run(() => api.openBuild(inst.id, "app"))} class="panel lift group flex items-center gap-3 px-3.5 py-3 text-left">
-        <span class="grid size-8 shrink-0 place-items-center rounded-md border border-line bg-white/3 text-muted"><FolderOpen class="size-4" /></span>
-        <span class="min-w-0"><span class="block font-display text-[15px] leading-tight font-bold tracking-wide uppercase">Folder</span><span class="block truncate text-[11px] text-faint">The build's files</span></span>
-      </button>
-      <button type="button" onclick={() => void app.showNotes(inst.id)} class="panel lift group flex items-center gap-3 px-3.5 py-3 text-left">
-        <span class="grid size-8 shrink-0 place-items-center rounded-md border border-line bg-white/3 text-muted"><ScrollText class="size-4" /></span>
-        <span class="min-w-0"><span class="block font-display text-[15px] leading-tight font-bold tracking-wide uppercase">Notes</span><span class="block truncate text-[11px] text-faint">{inst.version}</span></span>
-      </button>
-    </section>
-  </div>
+    {:else}
+      <p class="border-t border-line px-4 py-4 text-[12.5px] text-faint">No sessions yet. The frame rate of each run stays on Overview.</p>
+    {/each}
+  </section>
 </div>
 
 {#if opened}

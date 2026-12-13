@@ -22,6 +22,8 @@
 
   let data = $state<PwMods | null>(null);
   let cat = $state("all");
+  /** Americas and Las Vegas hide mods players have not confirmed on the build you play. */
+  let worksHere = $state(false);
 
   $effect(() => {
     const f = force > 0;
@@ -36,6 +38,7 @@
   const shown = $derived(
     (data?.mods ?? [])
       .filter((m) => cat === "all" || m.category === cat)
+      .filter((m) => !worksHere || worksOnInstalled(m))
       .slice()
       .sort((a, b) => Number(!!b.catalog) - Number(!!a.catalog) || b.likes - a.likes || b.stars - a.stars),
   );
@@ -49,6 +52,8 @@
     if (!portwatch.data && !portwatch.loading) void portwatch.load();
   });
   const isMine = (w: PwMod["works"][number]) => mine.has(w.build.toLowerCase()) || mine.has(w.name.toLowerCase());
+  /** Three or more reports, and at least three in four say it worked, on a build installed here. */
+  const worksOnInstalled = (m: PwMod) => m.works.some((w) => isMine(w) && w.n >= 3 && w.yes * 4 >= w.n * 3);
 </script>
 
 <section>
@@ -61,6 +66,7 @@
       </p>
     </div>
     <div class="flex flex-wrap gap-1">
+      <button type="button" class="chip press" aria-pressed={worksHere} onclick={() => (worksHere = !worksHere)}>Works here</button>
       {#each cats as c (c)}
         <button
           type="button"
@@ -79,6 +85,8 @@
     <div class="grid grid-cols-3 gap-4">{#each Array(3) as _, i (i)}<div class="h-44 skeleton rounded-lg"></div>{/each}</div>
   {:else if data.mods.length === 0}
     <p class="panel px-5 py-4 text-muted">{data.error ? `PortWatch did not answer: ${data.error}` : "PortWatch lists no mods right now."}</p>
+  {:else if shown.length === 0}
+    <p class="panel px-5 py-4 text-muted">{worksHere ? "No mod on the list has three reports, three in four positive, for a build installed here." : "Nothing in this category."}</p>
   {:else}
     <div class="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-4">
       {#each shown as m, k (m.id)}

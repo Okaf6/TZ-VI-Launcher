@@ -53,15 +53,18 @@
     }).catch(() => undefined);
   });
 
-  const trigger = "relative h-11 px-0.5 text-[11.5px] font-bold tracking-[0.12em] uppercase text-faint transition-colors duration-200 hover:text-fg data-[state=active]:text-fg";
+  const trigger = "relative h-11 shrink-0 px-0.5 text-[11.5px] font-bold tracking-[0.12em] whitespace-nowrap uppercase text-faint transition-colors duration-200 hover:text-fg data-[state=active]:text-fg";
 </script>
 
 {#if !inst}
   <div class="grid h-full place-items-center px-8 text-center">
     <div class="max-w-md">
       <h2 class="section-title text-2xl">Install your first build</h2>
-      <p class="mt-2 text-muted">Builds are other people's PC versions of the game. Pick one on the Builds page. The launcher downloads it, checks it, and starts it.</p>
-      <Button variant="primary" size="lg" class="mt-6" onclick={() => app.open("builds")}>Browse builds</Button>
+      <p class="mt-2 text-muted">Builds are other people's PC versions of the game. Pick one on PortWatch, or add a folder you already have.</p>
+      <div class="mt-6 flex flex-wrap justify-center gap-2">
+        <Button variant="primary" size="lg" onclick={() => app.open("builds")}>Browse builds</Button>
+        <Button variant="secondary" size="lg" onclick={() => void app.importFolder()}>Add a folder</Button>
+      </div>
     </div>
   </div>
 {:else}
@@ -72,13 +75,15 @@
       {/if}
       <BuildHero {inst} />
       <Tabs.Root bind:value={tab}>
-        <Tabs.List bind:ref={list} class="sticky top-0 z-10 flex gap-7 border-b border-line bg-[var(--stage)] px-8">
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute -bottom-px h-0.5 bg-accent transition-[left,width] duration-300 ease-[var(--ease-out)]"
-            style:left="{bar.left}px"
-            style:width="{bar.width}px"
-          ></span>
+        <Tabs.List bind:ref={list} class="build-tabs sticky top-0 z-10 flex gap-6 overflow-x-auto border-b border-line bg-[var(--stage)] px-8">
+          {#if bar.width}
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute -bottom-px h-0.5 bg-accent transition-[left,width] duration-300 ease-[var(--ease-out)]"
+              style:left="{bar.left}px"
+              style:width="{bar.width}px"
+            ></span>
+          {/if}
           <Tabs.Trigger value="play" class={trigger}>Play</Tabs.Trigger>
           <Tabs.Trigger value="overview" class={trigger}>Overview</Tabs.Trigger>
           <Tabs.Trigger value="settings" class={trigger}>Settings</Tabs.Trigger>
@@ -92,14 +97,14 @@
         </Tabs.List>
         <div class="px-8 py-6">
           <div class="min-w-0">
-            <Tabs.Content value="play" class="animate-page-in"><PlayTab {inst} onTab={(t) => (tab = t)} /></Tabs.Content>
-            <Tabs.Content value="overview" class="animate-page-in"><OverviewTab {inst} /></Tabs.Content>
-            <Tabs.Content value="settings" class="animate-page-in"><SettingsTab {inst} /></Tabs.Content>
-            <Tabs.Content value="setup" class="animate-page-in"><SetupTab {inst} /></Tabs.Content>
-            {#if runtimes}<Tabs.Content value="runtimes" class="animate-page-in"><RuntimesTab {inst} /></Tabs.Content>{/if}
-            <Tabs.Content value="mods" class="animate-page-in"><ModsTab {inst} /></Tabs.Content>
-            {#if controls}<Tabs.Content value="controls" class="animate-page-in"><ControlsTab {inst} /></Tabs.Content>{/if}
-            {#if readme}<Tabs.Content value="readme" class="animate-page-in"><ReadmeTab {readme} id={inst.id} /></Tabs.Content>{/if}
+            <Tabs.Content value="play"><PlayTab {inst} onTab={(t) => (tab = t)} /></Tabs.Content>
+            <Tabs.Content value="overview"><OverviewTab {inst} /></Tabs.Content>
+            <Tabs.Content value="settings"><SettingsTab {inst} /></Tabs.Content>
+            <Tabs.Content value="setup"><SetupTab {inst} /></Tabs.Content>
+            {#if runtimes}<Tabs.Content value="runtimes"><RuntimesTab {inst} /></Tabs.Content>{/if}
+            <Tabs.Content value="mods"><ModsTab {inst} /></Tabs.Content>
+            {#if controls}<Tabs.Content value="controls"><ControlsTab {inst} /></Tabs.Content>{/if}
+            {#if readme}<Tabs.Content value="readme"><ReadmeTab {readme} id={inst.id} /></Tabs.Content>{/if}
           </div>
         </div>
       </Tabs.Root>

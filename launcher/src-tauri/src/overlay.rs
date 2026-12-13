@@ -131,6 +131,9 @@ pub fn sync(app: &AppHandle) {
 }
 
 fn open(app: &AppHandle) {
+    if STOP.load(Ordering::Relaxed) {
+        return;
+    }
     let want = play::config().overlay.on && play::running_id(&app.state::<AppState>()).is_some();
     if !want {
         if let Some(window) = app.get_webview_window("overlay") {
@@ -142,7 +145,7 @@ fn open(app: &AppHandle) {
         // Hidden, and off the launcher, until `place` has the game's own window.
         let _ = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("overlay.html".into()))
             .title("Overlay")
-            .inner_size(240.0, 280.0)
+            .inner_size(220.0, 120.0)
             .position(-32000.0, -32000.0)
             .decorations(false)
             .transparent(true)
@@ -171,9 +174,19 @@ static STOP: AtomicBool = AtomicBool::new(false);
 /// closes. Both have to stop first.
 pub fn shutdown(app: &AppHandle) {
     STOP.store(true, Ordering::Relaxed);
-    if let Some(window) = app.get_webview_window("overlay") {
-        let _ = window.destroy();
+    let Some(window) = app.get_webview_window("overlay") else { return };
+    // Drop the game as owner first. An owned window stayed up, and the process with it.
+    if let Ok(raw) = window.hwnd() {
+        use windows_sys::Win32::Foundation::HWND;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowLongPtrW, ShowWindow, GWLP_HWNDPARENT};
+        let hwnd = raw.0 as HWND;
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
+            ShowWindow(hwnd, 0);
+        }
     }
+    let _ = window.hide();
+    let _ = window.destroy();
 }
 
 fn follow(app: AppHandle) {
@@ -207,6 +220,9 @@ fn follow(app: AppHandle) {
 }
 
 fn place(app: &AppHandle) {
+    if STOP.load(Ordering::Relaxed) {
+        return;
+    }
     let Some(window) = app.get_webview_window("overlay") else { return };
     let cfg = play::config().overlay;
     let found = {
@@ -239,22 +255,22 @@ fn conceal(window: &tauri::WebviewWindow) {
 
 fn stick(window: &tauri::WebviewWindow, game: &crate::fps::GameBox, cfg: &OverlayCfg) {
     use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowLongPtrW, SetWindowPos, GWLP_HWNDPARENT, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW};
     let Ok(raw) = window.hwnd() else { return };
     let overlay = raw.0 as HWND;
-    let width = 300i32;
-    let height = if cfg.style == "graph" { 420 } else { 360 };
-    let corner = cfg.corner.as_str();
-    let (x, y) = match corner {
-        "tr" => (game.right - width, game.top),
-        "bl" => (game.left, game.bottom - height),
-        "br" => (game.right - width, game.bottom - height),
-        _ => (game.left, game.top),
+    // A short line of numbers, the same corner counter Vodka draws. Not a panel owned by the game.
+    let width = 220i32;
+    let height = if cfg.style == "graph" { 160 } else { 120 };
+    let pad = 8i32;
+    let (x, y) = match cfg.corner.as_str() {
+        "tr" => (game.right - width - pad, game.top + pad),
+        "bl" => (game.left + pad, game.bottom - height - pad),
+        "br" => (game.right - width - pad, game.bottom - height - pad),
+        _ => (game.left + pad, game.top + pad),
     };
-    // Owned by the game, so it stays above that window and goes away when the game does.
-    // SAFETY: both handles are live top-level windows. The position is the game's screen rect.
+    // SAFETY: the overlay's own window. It is topmost and does not take focus. It is not owned
+    // by the game, so closing the launcher can destroy it.
     unsafe {
-        SetWindowLongPtrW(overlay, GWLP_HWNDPARENT, game.hwnd);
         SetWindowPos(overlay, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 }

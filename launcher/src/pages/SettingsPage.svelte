@@ -78,6 +78,8 @@
   <p class="mt-1 mb-6 text-muted">Saved here and kept after a restart. A build still starts the way its own script says. You can change that on the build's Settings tab.</p>
 
   {#if c}
+  <div class="settings-cols">
+    <section>
     <h3 class="mb-3 eyebrow" data-jump="settings-game">Game</h3>
     <div class="mb-8 panel flex flex-col divide-y divide-line p-0!">
       <div class={row}>
@@ -127,11 +129,15 @@
       </div>
     </div>
 
+    </section>
+    <section>
     <h3 class="mb-3 eyebrow" data-jump="settings-setups">Setups</h3>
     <div class="mb-8 panel px-4 py-3.5 text-sm text-muted">
       Named setups (like a build's start, options and picture) live on each build's <button type="button" class="text-accent-strong hover:underline" onclick={() => app.openBuild(app.selected?.id ?? app.installs[0]?.id ?? "", "settings")}>Settings</button> tab now, next to that build's other choices.
     </div>
 
+    </section>
+    <section>
     <h3 class="mb-3 eyebrow" data-jump="settings-source">Building from source</h3>
     <div class="mb-8 panel flex flex-col divide-y divide-line p-0!">
       <div class={row}>
@@ -162,6 +168,8 @@
       </div>
     </div>
 
+    </section>
+    <section>
     <h3 class="mb-3 eyebrow" data-jump="settings-launcher">Launcher</h3>
     <div class="mb-8 panel flex flex-col divide-y divide-line p-0!">
       <div class={row}>
@@ -175,7 +183,7 @@
         <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-6">
           <div>
             <p class="font-medium">In-game overlay</p>
-            <p class="text-xs text-muted">A panel on the game while that window is in front. Leave the game and it hides, so it does not sit on whatever you tabbed to. It does not take mouse clicks. The frame rate is the one the build writes on its window title. RAM is what Windows reports in use. VRAM is the card's dedicated memory in use. GPU is the busiest card's 3D engines, the figure Task Manager shows as 3D. A dash means that number has not been reported yet.</p>
+            <p class="text-xs text-muted">Off until this is on. A short line of numbers in a corner of the game, the same kind of counter Vodka draws. It hides when the game is not the window in front, and it does not take mouse clicks. Closing the launcher removes it.</p>
           </div>
           <Switch label="In-game overlay" checked={overlay.on} onChange={(v) => patchOverlay({ on: v })} />
         </div>
@@ -233,5 +241,7 @@
         </div>
       </div>
     </div>
+    </section>
+  </div>
   {/if}
 </div>

@@ -11,7 +11,7 @@
   const current = $derived(themeOf(c?.theme));
 
   const accents: { value: Accent; color: string }[] = [
-    { value: "violet", color: "#8b7cf6" },
+    { value: "violet", color: "#8b6cff" },
     { value: "pink", color: "#ec5fa4" },
     { value: "cyan", color: "#22b8cf" },
     { value: "lime", color: "#7cc84a" },

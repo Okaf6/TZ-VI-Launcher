@@ -2,6 +2,7 @@
   import { RotateCcw, ChevronDown, Clock, Lock, FlaskConical, Check } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
+  import { system } from "$lib/stores/system.svelte";
   import { toasts } from "$lib/stores/toast.svelte";
   import { settingLabel as label } from "$lib/services/settingNames";
   import type { Install, TitlePreset, TitleSetting, TitleView } from "$lib/types";
@@ -105,6 +106,15 @@
     { id: "lab", name: "PortWatch Lab", about: "The Lab's test rule: 4K output from 1440p, DLSS or FSR on Quality, no frame generation" },
   ];
   const presetName = (id: TitlePreset | null) => PRESETS.find((p) => p.id === id)?.name ?? "";
+  /** Las Vegas picks a preset from the card. Under 8 GB is Low, under 12 Medium, under 16 High, and the rest Very high. */
+  const forCard = $derived.by((): TitlePreset | null => {
+    const gb = system.info?.vram_gb ?? 0;
+    if (gb <= 0) return null;
+    if (gb < 8) return "low";
+    if (gb < 12) return "medium";
+    if (gb < 16) return "high";
+    return "very-high";
+  });
 
   async function applyPreset() {
     const p = askPreset;
@@ -204,6 +214,9 @@
       </div>
     {/if}
 
+    {#if forCard}
+      <p class="mb-2 text-[12.5px] text-muted">For this {system.info?.vram_gb} GB card, <span class="font-semibold text-fg">{presetName(forCard)}</span> is the one that fits. It is marked on the list. Yours stays until you pick one.</p>
+    {/if}
     <!-- Presets -->
     <div class="mb-4 grid grid-cols-4 gap-2 max-xl:grid-cols-2">
       {#each PRESETS as p (p.id)}
@@ -221,6 +234,7 @@
           <span class="flex items-center gap-1.5 text-[13px] font-semibold">
             {#if p.id === "lab"}<FlaskConical class="size-3.5 text-accent-strong" />{/if}
             {p.name}
+            {#if p.id === forCard && !active}<span class="ml-auto text-[10px] font-bold tracking-[0.08em] text-accent-strong uppercase">This card</span>{/if}
             {#if active}<Check class="ml-auto size-3.5 text-accent-strong" />{/if}
           </span>
           <span class="mt-0.5 block text-[11px] leading-snug text-muted">{p.about}</span>

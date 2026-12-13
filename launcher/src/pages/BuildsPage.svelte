@@ -1,8 +1,6 @@
 <script lang="ts">
   import { Search, RefreshCw, LayoutList, FolderInput } from "@lucide/svelte";
-  import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
-  import { toasts } from "$lib/stores/toast.svelte";
   import { jobs } from "$lib/stores/jobs.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
   import { blockOf, fpsOf, modeOf, reported, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
@@ -12,6 +10,7 @@
   import Badge from "$lib/components/ui/Badge.svelte";
   import Empty from "$lib/components/ui/Empty.svelte";
   import { imageKey } from "$lib/stores/images.svelte";
+  import { system } from "$lib/stores/system.svelte";
   import Cover from "$lib/components/ui/Cover.svelte";
   import BuildSheet from "$lib/components/builds/BuildSheet.svelte";
 
@@ -36,6 +35,20 @@
     return portwatch.byKey(app.detail) ?? (inst ? portwatch.forInstall(inst.id, inst.repo) : null) ?? installedEntry(app.detail);
   });
 
+  /** Top Windows builds PortWatch has scored on this PC's card. Americas and Ember do the same on their home page. */
+  const forThisPc = $derived.by(() => {
+    const v = system.vendor === "nvidia" || system.vendor === "amd" ? system.vendor : "";
+    if (!v || query.trim()) return [];
+    return portwatch.list
+      .filter((e) => {
+        if (!e.pw || blockOf(portwatch.data, e)) return false;
+        const m = modeOf(e.pw, "best");
+        return reported(m?.byVendor, v) && reported(m?.byOs, "windows");
+      })
+      .sort((a, b) => (scoreOf(modeOf(b.pw, "best")) ?? 0) - (scoreOf(modeOf(a.pw, "best")) ?? 0))
+      .slice(0, 4);
+  });
+
   function pickVendor(value: string) {
     vendor = vendor === value ? "" : value === "amd" ? "amd" : "nvidia";
   }
@@ -58,7 +71,7 @@
     <div class="flex-1">
       <h1 class="page-title flex items-center gap-3"><span class="icon-well"><LayoutList /></span>Builds</h1>
       <p class="mt-1 text-muted">
-        Every build PortWatch tracks, ranked by players' reports.
+        PortWatch's ranked builds, or a folder you already have. It does not have to be on the list.
         {#if portwatch.data}<span class="text-faint">Updated {ago(portwatch.data.age)}.</span>{/if}
       </p>
     </div>
@@ -66,13 +79,7 @@
       <Search class="size-3.5 text-faint" />
       <input bind:value={query} placeholder="Search builds" class="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint" />
     </label>
-    <Button
-      variant="secondary"
-      onclick={async () => {
-        const id = await app.run(() => api.importBuild());
-        if (id) toasts.show("Copying that folder. It shows in the sidebar when the copy finishes.", "ok");
-      }}
-    ><FolderInput class="size-3.5" />Import a folder</Button>
+    <Button variant="secondary" onclick={() => void app.importFolder()}><FolderInput class="size-3.5" />Add a folder</Button>
     <Button variant="ghost" busy={portwatch.loading} onclick={() => void portwatch.load(true)} aria-label="Refresh"><RefreshCw class="size-3.5" /></Button>
   </div>
   <div class="flex flex-wrap items-center gap-2 px-8 pb-4">
@@ -98,6 +105,25 @@
         {#each Array(8) as _, i (i)}<div class="h-12 skeleton rounded-md"></div>{/each}
       </div>
     {:else}
+      {#if forThisPc.length}
+        <section class="mb-4" data-jump="for-this-pc">
+          <p class="eyebrow mb-2">For this card{system.info?.gpu ? ` · ${system.info.gpu}` : ""}</p>
+          <div class="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            {#each forThisPc as e (e.key)}
+              {@const m = modeOf(e.pw, "best")}
+              {@const inst = app.installFor(e.key, e.repo)}
+              <button type="button" class="panel press flex items-center gap-3 px-3 py-2.5 text-left" onclick={() => (app.detail = e.key)}>
+                <Cover name={e.name} art={imageKey(e.repo, e.effort)} class="size-9 shrink-0 rounded-lg" />
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate font-medium">{e.name}</span>
+                  <span class="block truncate text-[11px] text-faint">{inst ? "Installed" : "Open to install"}</span>
+                </span>
+                {#if scoreOf(m) != null}<span class="num text-[18px] text-accent-strong">{num(scoreOf(m), 0)}</span>{/if}
+              </button>
+            {/each}
+          </div>
+        </section>
+      {/if}
       <div class="panel overflow-clip p-0!">
       <table class="w-full border-separate border-spacing-0 text-[13px]">
         <thead class="sticky top-0 z-10 bg-[#16161b] text-left eyebrow shadow-[0_1px_0_var(--border)]">

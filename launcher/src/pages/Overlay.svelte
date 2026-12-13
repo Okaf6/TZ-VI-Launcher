@@ -58,9 +58,9 @@
 
 {#if view}
   <div class="hud" class:right class:bottom>
-    <div class="chip" data-color={view.color} data-style={view.style}>
+    <div class="lines" data-color={view.color} data-style={view.style}>
       {#if view.show_fps}
-        <p class="fps" class:low={view.color === "white" && view.fps != null && view.fps < 30} class:mid={view.color === "white" && view.fps != null && view.fps >= 30 && view.fps < 45}>{num(view.fps)}<span>fps</span></p>
+        <p class="fps" class:low={view.color === "white" && view.fps != null && view.fps < 30} class:mid={view.color === "white" && view.fps != null && view.fps >= 30 && view.fps < 45}>{num(view.fps, 0)} <span>FPS</span></p>
       {/if}
       {#if view.style === "graph" && hist.length > 1}
         <svg class="graph" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
@@ -110,76 +110,69 @@
     display: flex;
     align-items: flex-start;
     justify-content: flex-start;
-    padding: 12px;
+    padding: 4px 6px;
     pointer-events: none;
+    background: transparent;
   }
-  .hud.right { justify-content: flex-end; }
+  .hud.right { justify-content: flex-end; text-align: right; }
   .hud.bottom { align-items: flex-end; }
-  .chip {
-    --ink: #f4f4f6;
-    width: 220px;
-    padding: 8px 12px 10px;
-    border-radius: 10px;
-    background: rgb(8 8 10 / 0.86);
-    color: #f4f4f6;
-    font-family: "Barlow Condensed", sans-serif;
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+  .lines {
+    --ink: #f7f7f8;
+    color: var(--ink);
+    font-family: "Segoe UI", sans-serif;
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.9), 0 0 1px rgb(0 0 0 / 0.9);
   }
-  .chip[data-color="green"] { --ink: #b6f2c4; }
-  .chip[data-color="amber"] { --ink: #f0c36a; }
-  .chip[data-color="cyan"] { --ink: #8ee7f2; }
+  .lines[data-color="green"] { --ink: #9dffb0; }
+  .lines[data-color="amber"] { --ink: #ffd27a; }
+  .lines[data-color="cyan"] { --ink: #9aefff; }
   .fps {
     margin: 0;
     color: var(--ink);
-    font-size: 42px;
-    line-height: 0.95;
-    font-weight: 700;
-    letter-spacing: 0.02em;
+    font-size: 22px;
+    line-height: 1.1;
+    font-weight: 650;
   }
   .fps span {
     margin-left: 4px;
-    font-size: 14px;
+    font-size: 12px;
     font-weight: 600;
-    letter-spacing: 0.14em;
-    color: #b7b7c2;
+    letter-spacing: 0.08em;
   }
-  .fps.mid { color: #f0c36a; }
-  .fps.low { color: #ff6b78; }
+  .fps.mid { color: #ffd27a; }
+  .fps.low { color: #ff8d96; }
   .graph {
     display: block;
-    width: 100%;
-    height: 36px;
-    margin-top: 6px;
+    width: 180px;
+    height: 28px;
+    margin-top: 4px;
   }
   .graph polyline { stroke: var(--ink); }
   .scale {
     display: flex;
     justify-content: space-between;
+    width: 180px;
     margin: 0;
-    color: #76768a;
-    font-size: 11px;
-    letter-spacing: 0.08em;
+    color: #d0d0d6;
+    font-size: 10px;
   }
   .row {
     display: flex;
     justify-content: space-between;
-    gap: 16px;
-    margin: 2px 0 0;
-    font-size: 15px;
-    letter-spacing: 0.04em;
+    gap: 12px;
+    margin: 1px 0 0;
+    font-size: 13px;
+    line-height: 1.25;
+    font-weight: 600;
   }
   .row span {
-    color: #9b9ba6;
-    text-transform: uppercase;
-    font-size: 12px;
-    letter-spacing: 0.12em;
+    color: #e8e8ee;
+    font-weight: 500;
   }
-  .row b { font-weight: 600; color: var(--ink); }
+  .row b { font-weight: 650; color: var(--ink); }
   i {
     display: block;
-    height: 3px;
-    margin: 2px 0 4px;
-    border-radius: 2px;
+    height: 2px;
+    margin: 1px 0 3px;
     background: var(--ink);
   }
 </style>

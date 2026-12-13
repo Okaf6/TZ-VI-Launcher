@@ -81,6 +81,7 @@ pub fn run() {
         .manage(install::Jobs::default())
         .setup(|app| {
             look::apply(app);
+            play::read_shortcut_args();
             // A run without mods the launcher did not see end: its mods go back.
             std::thread::spawn(mods::restore_all_paused);
             Ok(())
@@ -98,7 +99,10 @@ pub fn run() {
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { .. } = event {
                     use tauri::Manager;
-                    overlay::shutdown(window.app_handle());
+                    let app = window.app_handle();
+                    overlay::shutdown(&app);
+                    // The overlay window used to keep the process in Task Manager after this closed.
+                    app.exit(0);
                 }
             }
         })
@@ -127,6 +131,7 @@ pub fn run() {
             profiles::export_settings_pack,
             profiles::import_settings_pack,
             play::play,
+            play::shortcut_play,
             play::stop,
             play::run_script,
             play::nv_profile,

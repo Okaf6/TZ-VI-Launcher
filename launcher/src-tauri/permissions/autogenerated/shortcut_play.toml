@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shortcut-play"
+description = "Enables the shortcut_play command without any pre-configured scope."
+commands.allow = ["shortcut_play"]
+
+[[permission]]
+identifier = "deny-shortcut-play"
+description = "Denies the shortcut_play command without any pre-configured scope."
+commands.deny = ["shortcut_play"]

@@ -41,8 +41,8 @@
     { route: "disk", title: "Disk usage", icon: HardDrive, words: "space storage size clean cache free" },
     { route: "settings", title: "Settings", icon: Settings, words: "options preferences" },
     { route: "themes", title: "Themes", icon: Palette, words: "theme colour color look layout night paper harbor" },
-    { route: "help", title: "Help", icon: CircleHelp, words: "controller pad xbox turtle beach ghost xinput joy stick fix faq" },
-    { route: "about", title: "About", icon: Info, words: "version credits" },
+    { route: "help", title: "Help", icon: CircleHelp, words: "controller pad xbox turtle beach ghost xinput joy stick fix faq steam shortcut" },
+    { route: "about", title: "About", icon: Info, words: "version credits release notes changelog" },
   ];
 
   const SETTINGS: { key: string; title: string; words: string }[] = [
@@ -66,7 +66,7 @@
       out.push({ id: `notes-${i.id}`, title: `${i.name} release notes`, hint: "Changelog", group: "Actions", icon: Sparkles, words: "changelog whats new", run: () => void app.showNotes(i.id) });
       out.push({ id: `disk-${i.id}`, title: `${i.name} disk usage`, hint: "Disk usage", group: "Actions", icon: HardDrive, words: "space size clean cache", run: () => app.jump("disk", `disk-${i.id}`) });
     }
-    out.push({ id: "notes-launcher", title: "Launcher release notes", hint: "Changelog", group: "Actions", icon: Sparkles, words: "changelog whats new", run: () => void app.showNotes(null) });
+    out.push({ id: "notes-launcher", title: "Launcher release notes", hint: "About", group: "Actions", icon: Sparkles, words: "changelog whats new", run: () => { app.notesAsk = true; app.open("about"); } });
     out.push({ id: "open-root", title: "Open the launcher's folder", hint: "Explorer", group: "Actions", icon: FolderOpen, words: "folder files explorer data", run: () => void app.run(() => api.openRoot()) });
     for (const s of SETTINGS) out.push({ id: s.key, title: s.title, hint: "Settings", group: "Settings", icon: Settings, words: s.words, run: () => app.jump("settings", s.key) });
     for (const s of saves) out.push({ id: `save-${s.id}`, title: s.name, hint: s.id.startsWith("kept:") ? "Your save" : "Comes with the launcher", group: "Saves", icon: Save, words: "save", run: () => app.jump("saves", `save-${s.id}`) });

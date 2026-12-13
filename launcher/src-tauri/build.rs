@@ -25,6 +25,7 @@ const COMMANDS: &[&str] = &[
     "export_settings_pack",
     "import_settings_pack",
     "play",
+    "shortcut_play",
     "stop",
     "run_script",
     "nv_profile",

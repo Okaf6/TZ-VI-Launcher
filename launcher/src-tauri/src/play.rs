@@ -15,6 +15,8 @@ use std::io::{Read, Seek, SeekFrom};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex as StdMutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -24,6 +26,65 @@ use crate::install::{self, build_dir};
 use crate::{sessions, AppState, CREATE_NO_WINDOW};
 
 pub const DEFAULT_ARGS: &str = r#"run "{game_exe}" --console {console} --execute"#;
+
+/// One start from `--play`, consumed by `shortcut_play`. Console is applied for that start only.
+static SHORTCUT: StdMutex<Option<(String, String, bool)>> = StdMutex::new(None);
+static CONSOLE_ONCE: StdMutex<Option<String>> = StdMutex::new(None);
+static EXIT_ON_CLOSE: AtomicBool = AtomicBool::new(false);
+
+/// Reads `--play <id> [--console s|x] [--exit-on-close]` from this process. A Steam
+/// non-Steam shortcut uses the same line. The saved console choice is left as it is.
+pub fn read_shortcut_args() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut i = 0;
+    let mut play: Option<String> = None;
+    let mut console = String::new();
+    let mut exit = false;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--play" => {
+                i += 1;
+                if i < args.len() {
+                    play = Some(args[i].clone());
+                }
+            }
+            "--console" => {
+                i += 1;
+                if i < args.len() {
+                    console = match args[i].to_ascii_lowercase().as_str() {
+                        "s" | "ss" | "series-s" => "series-s".into(),
+                        "x" | "sx" | "series-x" => "series-x".into(),
+                        other => other.to_string(),
+                    };
+                }
+            }
+            "--exit-on-close" => exit = true,
+            _ => {}
+        }
+        i += 1;
+    }
+    if let Some(id) = play {
+        if let Ok(mut slot) = SHORTCUT.lock() {
+            *slot = Some((id, console, exit));
+        }
+    }
+}
+
+fn resolve_install(raw: &str) -> Result<String, String> {
+    let want = raw.trim();
+    if want.is_empty() {
+        return Err("the shortcut did not name a build".into());
+    }
+    if install::load(want).is_some() {
+        return Ok(want.to_string());
+    }
+    let hit = install::installed().into_iter().find(|i| {
+        i.id.eq_ignore_ascii_case(want)
+            || i.name.eq_ignore_ascii_case(want)
+            || i.repo.rsplit('/').next().is_some_and(|tail| tail.eq_ignore_ascii_case(want))
+    });
+    hit.map(|i| i.id).ok_or_else(|| format!("{want} is not installed. Install it on Builds, then use the shortcut."))
+}
 pub const TITLE_EXE: &str = "game_scarlett_master.exe";
 
 pub struct Run {
@@ -347,9 +408,39 @@ fn play_now(app: AppHandle, state: &AppState, id: String, no_mods: bool) -> Resu
     crate::mods::restore_paused(&id);
     let result = start(app, state, &id, no_mods);
     if result.is_err() {
+        EXIT_ON_CLOSE.store(false, Ordering::Relaxed);
+        if let Ok(mut slot) = CONSOLE_ONCE.lock() {
+            *slot = None;
+        }
         crate::mods::restore_paused(&id);
     }
     result
+}
+
+/// Starts the build named on the command line, if this process was opened with `--play`.
+/// None when it was a normal open. `--exit-on-close` closes the launcher when that game ends.
+#[tauri::command]
+pub async fn shortcut_play(app: AppHandle) -> Result<Option<Status>, String> {
+    let taken = SHORTCUT.lock().ok().and_then(|mut g| g.take());
+    let Some((raw, console, exit)) = taken else {
+        return Ok(None);
+    };
+    let id = resolve_install(&raw)?;
+    if exit {
+        EXIT_ON_CLOSE.store(true, Ordering::Relaxed);
+    }
+    if console == "series-s" || console == "series-x" {
+        if let Ok(mut slot) = CONSOLE_ONCE.lock() {
+            *slot = Some(console);
+        }
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        play_now(app.clone(), &state, id, false)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map(Some)
 }
 
 fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<Status, String> {
@@ -366,7 +457,10 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
     if c.game_dir.is_empty() || !game_exe.exists() {
         return Err("Choose the game folder first (Settings)".into());
     }
-    let console = if install.prefs.console.is_empty() { c.console.clone() } else { install.prefs.console.clone() };
+    let once = CONSOLE_ONCE.lock().ok().and_then(|mut g| g.take());
+    let console = once
+        .filter(|s| s == "series-s" || s == "series-x")
+        .unwrap_or_else(|| if install.prefs.console.is_empty() { c.console.clone() } else { install.prefs.console.clone() });
     let app_dir = build_dir(&id).join("app");
     // The package is `app\`, or the one wrapper folder a release zip kept (`LarpNeo\`).
     // The script reads game-dir.txt and writes logs there, beside its own bin\.
@@ -794,6 +888,9 @@ fn finish(app: &AppHandle, mut run: Run, code: Option<i32>, stopped: bool) {
         }
     }
     crate::overlay::sync(app);
+    if EXIT_ON_CLOSE.swap(false, Ordering::Relaxed) {
+        app.exit(0);
+    }
 }
 
 /// Off the window's thread: it waits for the game to end and reads its logs.

@@ -37,6 +37,7 @@
     "allow-export-settings-pack",
     "allow-import-settings-pack",
     "allow-play",
+    "allow-shortcut-play",
     "allow-stop",
     "allow-live-play",
     "allow-overlay-sample",

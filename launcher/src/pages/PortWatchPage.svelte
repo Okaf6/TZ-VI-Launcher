@@ -29,9 +29,9 @@
   }
 </script>
 
-<div class="page-glow h-full overflow-y-auto px-8 pt-8 pb-10">
-  <div class="mb-6 flex items-end gap-4">
-    <div class="flex-1">
+<div class="page-glow h-full min-w-0 overflow-y-auto px-8 pt-8 pb-10">
+  <div class="mb-6 flex flex-wrap items-end gap-3">
+    <div class="min-w-0 flex-1">
       <h1 class="page-title flex items-center gap-3"><span class="icon-well"><Radar /></span>PortWatch</h1>
       <p class="mt-1 text-muted">
         What players report: score, frame rate, how often it works, crashes.
@@ -76,35 +76,87 @@
       </section>
     {/if}
 
-    <h2 class="mb-3 eyebrow">Top builds</h2>
-    <div class="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
-      {#each top as e, i (e.key)}
-        {@const m = modeOf(e.pw, portwatch.rt)}
-        {@const score = scoreOf(m)}
-        {@const installed = app.installs.some((b) => b.id === e.key || repoName(b.repo).toLowerCase() === repoName(e.repo).toLowerCase())}
-        <button type="button" style="--i: {i + 2}" class="group panel lift rise flex flex-col gap-3 p-4 text-left hover:border-line-strong" onclick={() => open(e.key)}>
-          <div class="flex items-center gap-3">
-            <Cover name={e.name} art={installArt(e.key, e.repo ?? "")} class="size-11 rounded-lg ring-1 ring-white/10 transition-transform duration-300 group-hover:scale-105" />
-            <div class="min-w-0 flex-1">
-              <p class="truncate font-display text-[17px] leading-tight font-bold tracking-wide uppercase">{e.name}</p>
-              <p class="truncate text-xs text-faint">#{i + 1}{installed ? " · installed" : ""}</p>
+    {@const lead = top[0]}
+    {#if lead}
+      {@const lm = modeOf(lead.pw, portwatch.rt)}
+      {@const ls = scoreOf(lm)}
+      <button type="button" class="panel mb-4 flex w-full flex-wrap items-center gap-4 p-5 text-left hover:border-line-strong" onclick={() => open(lead.key)}>
+        <div class="min-w-0 flex-1">
+          <p class="text-[12px] text-accent-strong">Closest effort to playable</p>
+          <p class="mt-1 font-display text-[28px] leading-none font-bold tracking-wide uppercase">{lead.name}</p>
+        </div>
+        {#if ls !== null}
+          <div class="min-w-40 flex-1">
+            <p class="text-right font-display text-[28px] leading-none font-bold" style:color={scoreColor(ls)}>{Math.round(ls)}%</p>
+            <div class="meter mt-2">
+              <div class="absolute inset-y-0 left-0" style:width="{Math.max(4, Math.min(100, ls))}%" style:background-color={scoreColor(ls)}></div>
             </div>
-            {#if score !== null}
-              <span class="num grid size-12 place-items-center rounded-xl text-[22px]" style:color={scoreColor(score)} style:background="color-mix(in oklab, {scoreColor(score)} 14%, transparent)">{Math.round(score)}</span>
-            {/if}
           </div>
-          <div class="grid grid-cols-3 gap-2 text-xs">
-            <div><p class="text-faint">FPS</p><p class="font-medium tabular">{num(fpsOf(m), 0)}</p></div>
-            <div><p class="text-faint">Works</p><p class="font-medium tabular">{m?.worksShare != null ? pct(m.worksShare) : "—"}</p></div>
-            <div><p class="text-faint">Crashes / h</p><p class="font-medium tabular">{m?.crashesPerHour != null ? num(m.crashesPerHour, 1) : "—"}</p></div>
-          </div>
-          {#if score !== null}
-            <div class="meter">
-              <div class="grow-x absolute inset-y-0 left-0" style="--i: {i + 2}" style:width="{Math.max(4, Math.min(100, score))}%" style:background-color={scoreColor(score)}></div>
-            </div>
-          {/if}
-        </button>
-      {/each}
+        {/if}
+      </button>
+    {/if}
+
+    <div class="panel overflow-x-auto">
+      <table class="w-full min-w-[720px] text-left text-[13px]">
+        <thead>
+          <tr class="border-b border-line text-[11px] font-semibold tracking-wide text-faint">
+            <th class="px-4 py-3 font-semibold">#</th>
+            <th class="px-3 py-3 font-semibold">Build</th>
+            <th class="px-3 py-3 font-semibold">Frame rate</th>
+            <th class="px-3 py-3 font-semibold">Works</th>
+            <th class="px-3 py-3 font-semibold">Memory</th>
+            <th class="px-4 py-3 font-semibold">Score</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each top as e, i (e.key)}
+            {@const m = modeOf(e.pw, portwatch.rt)}
+            {@const score = scoreOf(m)}
+            {@const fps = fpsOf(m)}
+            {@const range = m?.fpsRange}
+            {@const installed = app.installs.some((b) => b.id === e.key || repoName(b.repo).toLowerCase() === repoName(e.repo).toLowerCase())}
+            {@const vendors = Object.keys(m?.byVendor ?? {}).slice(0, 3).join(" / ")}
+            <tr class="border-b border-line last:border-0 hover:bg-white/3">
+              <td class="px-4 py-3 text-faint tabular">#{i + 1}</td>
+              <td class="px-3 py-3">
+                <button type="button" class="flex items-center gap-3 text-left" onclick={() => open(e.key)}>
+                  <Cover name={e.name} art={installArt(e.key, e.repo ?? "")} class="size-9 shrink-0 rounded-md ring-1 ring-white/10" />
+                  <span class="min-w-0">
+                    <span class="flex items-center gap-2">
+                      <span class="truncate font-semibold">{e.name}</span>
+                      {#if (m?.worksShare ?? 0) >= 0.5}<span class="rounded bg-ok/15 px-1.5 py-0.5 text-[10px] font-semibold text-ok">Playable</span>{/if}
+                      {#if installed}<span class="rounded bg-white/8 px-1.5 py-0.5 text-[10px] text-muted">Installed</span>{/if}
+                    </span>
+                    <span class="mt-0.5 block truncate text-[11px] text-faint">
+                      {m?.testers != null ? `${m.testers} testers` : "No testers yet"}{vendors ? ` · ${vendors}` : ""}
+                    </span>
+                  </span>
+                </button>
+              </td>
+              <td class="px-3 py-3 whitespace-nowrap tabular">
+                {#if fps != null}{num(fps, 1)} FPS{:else}—{/if}
+                {#if range}<span class="block text-[11px] text-faint">{num(range[0], 1)}–{num(range[1], 1)}</span>{/if}
+              </td>
+              <td class="px-3 py-3 tabular">{m?.worksShare != null ? pct(m.worksShare) : "—"}</td>
+              <td class="px-3 py-3 whitespace-nowrap text-muted">
+                {#if m?.gta?.vramGb != null || m?.gta?.ramGb != null}
+                  {m?.gta?.vramGb != null ? `${num(m.gta.vramGb, 0)} GB VRAM` : ""}{m?.gta?.vramGb != null && m?.gta?.ramGb != null ? " · " : ""}{m?.gta?.ramGb != null ? `${num(m.gta.ramGb, 0)} GB RAM` : ""}
+                {:else}—{/if}
+              </td>
+              <td class="px-4 py-3">
+                {#if score !== null}
+                  <div class="flex items-center gap-2">
+                    <div class="meter w-28">
+                      <div class="absolute inset-y-0 left-0" style:width="{Math.max(4, Math.min(100, score))}%" style:background="color-mix(in oklab, var(--accent) 80%, white)"></div>
+                    </div>
+                    <span class="tabular text-muted">{Math.round(score)}%</span>
+                  </div>
+                {:else}<span class="text-faint">—</span>{/if}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
     </div>
   {/if}
 </div>

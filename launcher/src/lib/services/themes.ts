@@ -18,7 +18,7 @@ export interface Theme {
 }
 
 export const THEMES: Theme[] = [
-  { id: "night", name: "Night", line: "Near-black cards and a violet accent. The launcher's own look.", layout: "default", scheme: "dark", group: "dark", accent: "violet", keepAccent: true, swatch: ["#08080a", "#17171c", "#8b7cf6"] },
+  { id: "night", name: "Night", line: "Black glass, purple only on the controls. The launcher's own look.", layout: "default", scheme: "dark", group: "dark", accent: "violet", keepAccent: true, swatch: ["#070708", "#141416", "#8b6cff"] },
   { id: "dusk", name: "Dusk", line: "Warmer dark, a pink light, softer corners.", layout: "default", scheme: "dark", group: "dark", accent: "pink", swatch: ["#140d12", "#241820", "#ec5fa4"] },
   { id: "harbor", name: "Harbor", line: "Deep blue and a cyan accent.", layout: "default", scheme: "dark", group: "dark", accent: "cyan", swatch: ["#071018", "#10202c", "#22b8cf"] },
   { id: "ink", name: "Ink", line: "True black, a single blue.", layout: "default", scheme: "dark", group: "dark", accent: "cyan", swatch: ["#000000", "#111114", "#4c8dff"] },
@@ -49,7 +49,7 @@ export const THEMES: Theme[] = [
   { id: "lavender", name: "Lavender", line: "A light lilac page.", layout: "default", scheme: "light", group: "light", accent: "violet", swatch: ["#f3eef8", "#fbf8ff", "#7c4dff"] },
   { id: "newsprint", name: "Newsprint", line: "A tight light page, with serif titles.", layout: "compact", scheme: "light", group: "light", accent: "amber", swatch: ["#f2efe6", "#faf8f2", "#1a1a1a"] },
 
-  { id: "compact", name: "Compact", line: "Night colours, tighter type and padding.", layout: "compact", scheme: "dark", group: "layout", accent: "violet", keepAccent: true, swatch: ["#08080a", "#17171c", "#9b9ba6"] },
+  { id: "compact", name: "Compact", line: "Night colours, tighter type and padding.", layout: "compact", scheme: "dark", group: "layout", accent: "violet", keepAccent: true, swatch: ["#070708", "#141416", "#a1a1aa"] },
   { id: "poster", name: "Poster", line: "An icon rail and much larger page titles.", layout: "rail", scheme: "dark", group: "layout", accent: "violet", swatch: ["#0a0a0c", "#1a1028", "#c4b5fd"] },
   { id: "billboard", name: "Billboard", line: "The icon rail, in red and black.", layout: "rail", scheme: "dark", group: "layout", accent: "pink", swatch: ["#0c0808", "#1c1012", "#ff3b3b"] },
   { id: "arcade", name: "Arcade", line: "The icon rail, phosphor on black.", layout: "rail", scheme: "dark", group: "layout", accent: "lime", swatch: ["#050805", "#101610", "#39ff6a"] },
