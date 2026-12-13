@@ -183,23 +183,37 @@ pub(crate) fn install_listed(root: &Path) -> Result<(), String> {
     run_script(root, &names)
 }
 
+/// A path inside a PowerShell `-Command` string. Single quotes, with `'` doubled.
+fn ps_quote(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', "''"))
+}
+
+/// Vodka's `get-runtimes.ps1` declares `-Components` as a string array with a
+/// ValidateSet. Typed in PowerShell, `D3D12,DLSS,SDL3` is that array. Passed with
+/// `-File`, the same text is one string and the script refuses it. `-Command`
+/// parses the commas the way the script's own examples do.
+fn runtime_command(script: &Path, root: &Path, components: &[String]) -> Result<String, String> {
+    let mut names = Vec::new();
+    for name in components {
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric()) || names.iter().any(|n: &String| n == name) {
+            continue;
+        }
+        names.push(name.clone());
+    }
+    if names.is_empty() {
+        return Err("this build's script lists no runtimes".into());
+    }
+    Ok(format!("& {} -Destination {} -Components {}", ps_quote(script), ps_quote(root), names.join(",")))
+}
+
 fn run_script(root: &Path, components: &[String]) -> Result<(), String> {
     let script = script_of(root);
     if !script.is_file() {
         return Err("this build has no runtime script".into());
     }
-    if components.is_empty() {
-        return Err("this build's script lists no runtimes".into());
-    }
-    // The script's own default leaves some components out (DLSS ray reconstruction
-    // and the INT8 accelerator). Pass every name it lists, or the one the row asked for.
+    let command = runtime_command(&script, root, components)?;
     let mut cmd = Command::new("powershell");
-    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(&script)
-        .arg("-Destination")
-        .arg(root)
-        .arg("-Components")
-        .arg(components.join(","));
+    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"]).arg(&command);
     let out = cmd
         .current_dir(root)
         .stdin(Stdio::null())
@@ -322,5 +336,17 @@ mod tests {
         assert_eq!(parts[1].id, "SDL3");
         assert!(parts[1].folder.is_empty());
         assert_eq!(parts[1].files[0].name, "SDL3.dll");
+    }
+
+    #[test]
+    fn components_are_a_powershell_array() {
+        let script = Path::new(r"C:\builds\vodka\scripts\get-runtimes.ps1");
+        let root = Path::new(r"C:\builds\vodka");
+        let names = ["D3D12", "DLSS", "XeSS", "XeSS", "SDL3", "not-a-name"].map(str::to_owned);
+        let command = runtime_command(script, root, &names).unwrap();
+        assert_eq!(
+            command,
+            "& 'C:\\builds\\vodka\\scripts\\get-runtimes.ps1' -Destination 'C:\\builds\\vodka' -Components D3D12,DLSS,XeSS,SDL3"
+        );
     }
 }
