@@ -615,6 +615,7 @@ pub fn build_mods(id: String) -> Result<BuildMods, String> {
     let shvi = app.join("data").join("shvi");
     list_dir(&app, &shvi.join("scripts"), "shvi", true, &[".asi"], &inst.mods, &mut files);
     list_dir(&app, &shvi.join("scripts-off"), "shvi", false, &[".asi"], &inst.mods, &mut files);
+    list_beside(&app, &inst.exe, &inst.mods, &mut files);
     files.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
     Ok(BuildMods {
         supports,
@@ -641,18 +642,60 @@ pub fn set_mod_file(state: tauri::State<crate::AppState>, id: String, rel: Strin
     build_mods(id)
 }
 
-/// Turns one listed mod file on or off: `.off` in `mods\`, a move between `scripts\` and
+/// Proxy DLLs that load from beside the program (Menyoo's `dxgi.dll`). SDL3 is the
+/// build's own runtime and is not listed.
+fn list_beside(app: &Path, exe: &str, records: &[ModRecord], out: &mut Vec<ModFile>) {
+    let dir = if exe.is_empty() { app.to_path_buf() } else { app.join(exe).parent().map(Path::to_path_buf).unwrap_or_else(|| app.to_path_buf()) };
+    let menyoo = dir.join("menyooStuff").is_dir();
+    let Ok(entries) = std::fs::read_dir(&dir) else { return };
+    for e in entries.flatten() {
+        let path = e.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        let lower = name.to_ascii_lowercase();
+        let (base, is_on) = match lower.strip_suffix(".off") {
+            Some(b) => (b.to_owned(), false),
+            None => (lower, true),
+        };
+        if !PROXIES.iter().any(|p| base == *p) {
+            continue;
+        }
+        let rel = path.strip_prefix(app).map(|p| p.to_string_lossy().replace('/', "\\")).unwrap_or_default();
+        if rel.is_empty() {
+            continue;
+        }
+        let plain = rel.trim_end_matches(".off");
+        let from = records
+            .iter()
+            .find(|r| r.files.iter().any(|f| f.eq_ignore_ascii_case(plain)))
+            .map(|r| r.id.clone())
+            .or_else(|| (menyoo && base == "dxgi.dll").then(|| "Menyoo DX12".to_owned()));
+        out.push(ModFile {
+            rel,
+            name: name.trim_end_matches(".off").to_owned(),
+            on: is_on,
+            size: e.metadata().map(|m| m.len()).unwrap_or(0),
+            place: "beside".into(),
+            from,
+        });
+    }
+}
+
+/// Turns one listed mod file on or off: `.off` in `mods\` and beside the program, a move between `scripts\` and
 /// `scripts-off\` for Script Hook plugins.
 fn switch_file(app: &Path, file: &ModFile, on: bool) -> Result<(), String> {
     if file.on == on {
         return Ok(());
     }
     let from = app.join(safe_rel(&file.rel).ok_or("bad path")?);
-    let to = match (file.place, on) {
-        ("mods", true) => PathBuf::from(from.display().to_string().trim_end_matches(".off")),
-        ("mods", false) => PathBuf::from(format!("{}.off", from.display())),
-        (_, true) => app.join("data").join("shvi").join("scripts").join(&file.name),
-        (_, false) => app.join("data").join("shvi").join("scripts-off").join(&file.name),
+    let to = if file.place == "shvi" {
+        if on { app.join("data").join("shvi").join("scripts").join(&file.name) } else { app.join("data").join("shvi").join("scripts-off").join(&file.name) }
+    } else if on {
+        PathBuf::from(from.display().to_string().trim_end_matches(".off"))
+    } else {
+        PathBuf::from(format!("{}.off", from.display()))
     };
     if to.exists() {
         return Err(format!("{} is there twice; remove one copy by hand", file.name));
@@ -1060,7 +1103,7 @@ fn save_profiles(id: &str, p: &ModProfiles) -> Result<(), String> {
 }
 
 fn on_now(files: &[ModFile]) -> Vec<String> {
-    let mut on: Vec<String> = files.iter().filter(|f| f.on).map(ident).collect();
+    let mut on: Vec<String> = files.iter().filter(|f| f.on && f.place != "beside").map(ident).collect();
     on.sort();
     on
 }
@@ -1142,7 +1185,7 @@ pub fn apply_mod_profile(state: tauri::State<crate::AppState>, id: String, name:
     }
     let mut p = load_profiles(&id);
     let want = p.profiles.iter().find(|x| x.name == name).ok_or("no such profile")?.on.clone();
-    set_files(&id, |f| want.contains(&ident(f)))?;
+    set_files(&id, |f| if f.place == "beside" { f.on } else { want.contains(&ident(f)) })?;
     p.active = Some(name);
     save_profiles(&id, &p)?;
     profiles_view(&id)
@@ -1203,10 +1246,10 @@ pub fn pause_all(id: &str) -> Result<usize, String> {
         for f in build_mods(id.to_owned())?.files.into_iter().filter(|f| f.on) {
             let from = app.join(safe_rel(&f.rel).ok_or("bad path")?);
             switch_file(&app, &f, false)?;
-            let to = if f.place == "mods" {
-                PathBuf::from(format!("{}.off", from.display()))
-            } else {
+            let to = if f.place == "shvi" {
                 app.join("data").join("shvi").join("scripts-off").join(&f.name)
+            } else {
+                PathBuf::from(format!("{}.off", from.display()))
             };
             moved.push([rel_of(&from), rel_of(&to)]);
         }

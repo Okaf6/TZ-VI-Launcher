@@ -137,9 +137,6 @@ pub struct Config {
     /// Set once the notes present at the first check were marked seen without showing them.
     #[serde(default)]
     pub notes_ready: bool,
-    /// The window drawn on the game. Off until it is turned on in Settings.
-    #[serde(default)]
-    pub overlay: crate::overlay::OverlayCfg,
 }
 
 fn series_s() -> String {
@@ -172,7 +169,7 @@ fn no() -> bool {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { game_dir: String::new(), console: series_s(), controls: auto_controls(), selected: String::new(), minimize: false, accent: violet(), theme: night(), save_dir: String::new(), seen_notes: Vec::new(), notes_ready: false, overlay: crate::overlay::OverlayCfg::default() }
+        Config { game_dir: String::new(), console: series_s(), controls: auto_controls(), selected: String::new(), minimize: false, accent: violet(), theme: night(), save_dir: String::new(), seen_notes: Vec::new(), notes_ready: false }
     }
 }
 
@@ -249,11 +246,10 @@ pub struct Choices {
     minimize: Option<bool>,
     accent: Option<String>,
     theme: Option<String>,
-    overlay: Option<crate::overlay::OverlayCfg>,
 }
 
 #[tauri::command]
-pub fn set_choices(app: AppHandle, state: tauri::State<AppState>, choices: Choices) -> Result<Status, String> {
+pub fn set_choices(state: tauri::State<AppState>, choices: Choices) -> Result<Status, String> {
     let mut c = config();
     if let Some(v) = choices.console.filter(|v| v == "series-s" || v == "series-x") {
         c.console = v;
@@ -273,20 +269,7 @@ pub fn set_choices(app: AppHandle, state: tauri::State<AppState>, choices: Choic
     if let Some(v) = choices.theme.filter(|v| known_theme(v)) {
         c.theme = v;
     }
-    if let Some(mut v) = choices.overlay {
-        if !crate::overlay::known_corner(&v.corner) {
-            v.corner = "tl".into();
-        }
-        if !crate::overlay::known_style(&v.style) {
-            v.style = "compact".into();
-        }
-        if !crate::overlay::known_color(&v.color) {
-            v.color = "white".into();
-        }
-        c.overlay = v;
-    }
     save_config(&c)?;
-    crate::overlay::sync(&app);
     Ok(status_of(&state))
 }
 
@@ -613,7 +596,6 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
             let _ = window.minimize();
         }
     }
-    crate::overlay::sync(&app);
     Ok(status_of(&state))
 }
 
@@ -736,6 +718,9 @@ fn larp_env(cmd: &mut Command, exe: &Path, app_dir: &Path, controls: &str, prefs
         cmd.env("LARP_CONTROLS_INI", app_dir.join("controls.ini"));
     }
     engine_env(cmd, &bin, prefs);
+    if let Some(size) = install::output_resolution(&prefs.resolution) {
+        cmd.env("LARP_RESOLUTION", size);
+    }
 
     // Builds that ship SDL3.dll (vodka and forks): match vodka-launcher — keep SDL, bind
     // LARP_MNK_BINDINGS, force SDL Xbox pads onto XInput (RawInput often lists them dead).
@@ -887,7 +872,6 @@ fn finish(app: &AppHandle, mut run: Run, code: Option<i32>, stopped: bool) {
             let _ = window.unminimize();
         }
     }
-    crate::overlay::sync(app);
     if EXIT_ON_CLOSE.swap(false, Ordering::Relaxed) {
         app.exit(0);
     }

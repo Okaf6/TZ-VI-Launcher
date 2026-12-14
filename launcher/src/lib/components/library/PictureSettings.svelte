@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { RotateCcw, ChevronDown, Clock, Lock, FlaskConical, Check } from "@lucide/svelte";
+  import { RotateCcw, Clock, Lock, FlaskConical, Check } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
   import { system } from "$lib/stores/system.svelte";
@@ -12,19 +12,38 @@
 
   interface Props {
     inst: Install;
+    /** Which chip is open: display, hud, upscaling, frames, quality, shadows, textures, water. */
+    group?: string;
+    query?: string;
+    changedOnly?: boolean;
   }
-  let { inst }: Props = $props();
+  let { inst, group = "display", query = "", changedOnly = false }: Props = $props();
 
   let view = $state<TitleView | null>(null);
   let loading = $state(true);
   let missing = $state(false);
-  let showMore = $state(false);
   let open = $state<Record<string, boolean>>({});
   let askPreset = $state<TitlePreset | null>(null);
   let presetOpen = $state(false);
   let resetOpen = $state(false);
 
   const running = $derived(app.running === inst.id);
+  const consoleKind = $derived(inst.prefs.console || app.status?.config.console || "series-s");
+  const fallback = $derived(consoleKind === "series-x" ? "3840×2160 · Series X" : "1920×1080 · Series S");
+  const resolutions = ["3840x2400", "3840x2160", "3440x1440", "2560x1600", "2560x1440", "1920x1200", "1920x1080", "1680x1050", "1664x936", "1280x800", "1280x720"];
+
+  async function setResolution(value: string) {
+    const next = await app.run(() =>
+      api.setLaunch({
+        id: inst.id,
+        launch: inst.launch,
+        exe: inst.exe,
+        args: inst.args,
+        prefs: { ...inst.prefs, resolution: value },
+      }),
+    );
+    if (next) app.replaceInstall(next);
+  }
 
   async function load() {
     try {
@@ -66,9 +85,43 @@
   const settings = $derived(view?.settings ?? []);
   const pending = $derived(view?.pending ?? {});
   const pendingCount = $derived(Object.keys(pending).length);
-  const picture = $derived(settings.filter((s) => s.section === "picture"));
-  const more = $derived(settings.filter((s) => s.section !== "picture"));
   const changedCount = $derived(settings.filter((s) => effective(s) !== "default" && !["language", "resolution"].includes(s.key)).length);
+
+  /** The F10 list, split the way the chips are named. */
+  function bucket(key: string): string {
+    if (key.includes("shadow")) return "shadows";
+    if (key.startsWith("water_") || key.startsWith("volumetrics")) return "water";
+    if (
+      key.includes("texture") ||
+      key.startsWith("tex_lod") ||
+      key.includes("decoration") ||
+      key.startsWith("ped_") ||
+      key.startsWith("weapon_") ||
+      key === "vehicle_max_texture_quality" ||
+      key === "hair_gpu_memory_budget" ||
+      key === "manual_mip_bias" ||
+      key === "grass_lod" ||
+      key === "lod_scale"
+    ) {
+      return "textures";
+    }
+    if (key.startsWith("upscaler") || key === "ray_reconstruction" || key.includes("sharpen")) return "upscaling";
+    if (key.startsWith("frame_") || key.startsWith("motion_blur") || key === "reflex" || key === "desired_fps" || key === "sync_interval") return "frames";
+    if (key === "panel_scale" || key === "first_person") return "hud";
+    if (["display_mode", "hdr", "gamma", "scaling_mode", "vignette", "aim_vignette", "dark_edges", "depth_of_field", "heat_haze"].includes(key)) return "display";
+    return "quality";
+  }
+
+  const shown = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    return settings.filter((s) => {
+      if (bucket(s.key) !== group) return false;
+      if (changedOnly && effective(s) === "default") return false;
+      if (!q) return true;
+      return `${label(s.key)} ${s.about} ${s.key}`.toLowerCase().includes(q);
+    });
+  });
+  const untested = $derived(shown.some((s) => s.section !== "picture"));
 
   function effective(s: TitleSetting): string {
     return pending[s.key] ?? s.value;
@@ -180,11 +233,25 @@
 {/snippet}
 
 <section>
+  {#if group === "display" && !view?.settings.some((s) => s.key === "resolution")}
+    <div class="panel mb-3 flex flex-wrap items-center gap-4 px-4 py-3">
+      <div class="min-w-0 flex-1">
+        <p class="font-medium">Output resolution</p>
+        <p class="text-xs text-muted">1080p, 1440p, 4K and the other output sizes. Set when this build starts. Default is {fallback}.</p>
+      </div>
+      <Select
+        class="w-64"
+        label="Output resolution"
+        value={inst.prefs.resolution ?? ""}
+        options={[{ value: "", label: `Default (${fallback})` }, ...resolutions.map((r) => ({ value: r, label: r.replace("x", "×") }))]}
+        onChange={(v) => void setResolution(v)}
+      />
+    </div>
+  {/if}
   <div class="flex items-end gap-3">
     <div class="flex-1">
-      <h3 class="eyebrow">Picture</h3>
       <p class="mt-1 mb-3 text-xs text-muted">
-        The game's own settings: the same list as its F10 menu, read back from the game whenever it changes. <span class="text-fg">Default</span> is the build's own value.
+        The game's own settings, the same list as its F10 menu. <span class="text-fg">Default</span> is the build's own value. A value the game already wrote is left as it is until you change it.
       </p>
     </div>
     {#if view && changedCount}
@@ -214,10 +281,10 @@
       </div>
     {/if}
 
-    {#if forCard}
+    {#if group === "display" && forCard}
       <p class="mb-2 text-[12.5px] text-muted">For this {system.info?.vram_gb} GB card, <span class="font-semibold text-fg">{presetName(forCard)}</span> is the one that fits. It is marked on the list. Yours stays until you pick one.</p>
     {/if}
-    <!-- Presets -->
+    {#if group === "display" && !query.trim()}
     <div class="mb-4 grid grid-cols-4 gap-2 max-xl:grid-cols-2">
       {#each PRESETS as p (p.id)}
         {@const active = view.preset === p.id}
@@ -244,18 +311,15 @@
     <p class="mb-4 text-[11px] text-faint">
       {view.preset ? `Now: ${presetName(view.preset)}.` : "Now: your own mix."} A preset sets the quality keys only; language, resolution, frame rate, upscaler, HUD, brightness and motion blur stay yours (the Lab preset also sets the resolution and upscaler, as its rule asks).
     </p>
+    {/if}
 
     <div class="panel flex flex-col divide-y divide-line p-0!">
-      {#each picture as s (s.key)}{@render row(s, false)}{/each}
-      {#if more.length}
-        <button type="button" class="flex items-center gap-2 px-5 py-3 text-left text-[13px] text-muted hover:text-fg" onclick={() => (showMore = !showMore)}>
-          <ChevronDown class="size-4 transition-transform {showMore ? 'rotate-180' : ''}" />
-          <span class="flex-1">{showMore ? "Hide" : "Show"} {more.length} more</span>
-          <span class="text-xs text-faint">The build marks these as untested. The presets set them; otherwise leave them on default.</span>
-        </button>
-        {#if showMore}
-          {#each more as s (s.key)}{@render row(s, true)}{/each}
-        {/if}
+      {#if untested}
+        <p class="px-5 py-2 text-[11px] text-faint">The build marks these as untested. The presets set them; otherwise leave them on default.</p>
+      {/if}
+      {#each shown as s (s.key)}{@render row(s, s.section !== "picture")}{/each}
+      {#if !shown.length}
+        <p class="px-5 py-4 text-[13px] text-muted">{changedOnly ? "Nothing changed in this group." : "Nothing in this group."}</p>
       {/if}
     </div>
   {/if}

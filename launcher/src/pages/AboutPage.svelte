@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ExternalLink, Info, LayoutList, Puzzle, Save, History, Terminal, Radar, FolderOpen, RefreshCw, ShieldCheck, ArrowUpCircle, CircleCheck, ScrollText, LifeBuoy, CircleHelp, ChevronDown } from "@lucide/svelte";
+  import { ExternalLink, Info, LayoutList, Puzzle, Save, Trophy, History, Terminal, Radar, FolderOpen, RefreshCw, ShieldCheck, ArrowUpCircle, CircleCheck, ScrollText, LifeBuoy, CircleHelp, ChevronDown } from "@lucide/svelte";
   import type { Component } from "svelte";
   import { api } from "$lib/api/commands";
   import { app, type Route } from "$lib/stores/app.svelte";
@@ -26,6 +26,7 @@
     { route: "builds", icon: LayoutList, title: "Builds", body: "PortWatch's ranked builds. Installs from each one's own GitHub releases, or builds it from source." },
     { route: "mods", icon: Puzzle, title: "Mods", body: "PortWatch's mods list, installed into a build from the mod's own release, checked by sha256." },
     { route: "saves", icon: Save, title: "Saves", body: "Ready saves at chapter starts and story points, with a backup before every change." },
+    { route: "awards", icon: Trophy, title: "Achievements", body: "Gamerscore and the unlock list, read from the story save on this PC." },
     { route: "sessions", icon: History, title: "Sessions", body: "Every play: average fps, 1 % and 5 % lows, length and how it ended." },
     { route: "console", icon: Terminal, title: "Console", body: "The game's log and your mods' logs, coloured, live while it runs." },
     { route: "crash", icon: LifeBuoy, title: "Crash helper", body: "An exit code or crash log, explained, with the usual fix one click away." },

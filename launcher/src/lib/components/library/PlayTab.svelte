@@ -31,9 +31,16 @@
   const playing = $derived(app.running === inst.id);
   const history = $derived(app.sessionsOf(inst.id));
   const last = $derived(history[0] ?? null);
-  const story = $derived.by((): { title: string; at: StoryPlace | null; slots: number } => {
+  const story = $derived.by((): { title: string; at: StoryPlace | null; slots: number; pct: number | null } => {
     const found = currentStory(saves?.current ?? []);
-    return { title: found.title, at: found.at, slots: (saves?.current ?? []).filter((s) => s.name.startsWith("SARC")).length };
+    return { title: found.title, at: found.at, slots: (saves?.current ?? []).filter((s) => s.name.startsWith("SARC")).length, pct: found.pct };
+  });
+  const storyPct = $derived(story.pct ?? story.at?.pct ?? null);
+  /** 58.4 stays one decimal. A published whole number stays whole. */
+  const storyLabel = $derived.by(() => {
+    if (storyPct == null) return "—";
+    const rounded = Math.round(storyPct * 10) / 10;
+    return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
   });
   const crashLine = $derived.by(() => {
     if (!last || last.ended_how !== "crashed" || playing) return null;
@@ -113,32 +120,48 @@
     </button>
   {/if}
 
-  <section class="panel px-4 py-3">
-    <div class="flex items-baseline gap-3">
-      <p class="min-w-0 flex-1 truncate font-display text-[22px] leading-none font-bold tracking-wide uppercase">{story.at?.name ?? (story.title || "No story yet")}</p>
-      {#if story.at?.pct != null}<p class="num text-[22px] leading-none text-accent-strong">{story.at.pct}%</p>{/if}
-    </div>
-    <p class="mt-1 text-[12px] text-muted">
-      {#if story.at}
-        Chapter {story.at.chapter} of 5 · {story.slots} save {story.slots === 1 ? "slot" : "slots"}
-      {:else}
-        Play once and the autosave marks the chapter.
-      {/if}
-    </p>
-    <div class="mt-2.5 flex gap-1">
-      {#each CHAPTERS as c (c.n)}
-        {@const fill = chapterFill(c.n, story.at)}
-        <div class="h-1.5 flex-1 overflow-hidden rounded-sm bg-white/8" title="Chapter {c.n}">
-          <div class="h-full {fill === 100 ? 'bg-ok' : 'bg-accent'} transition-[width] duration-700" style:width="{fill}%"></div>
+  <div class="grid gap-3 md:grid-cols-3">
+    <section class="panel flex flex-col px-4 py-3.5">
+      <p class="eyebrow">Story</p>
+      <p class="mt-3 num text-[32px] leading-none">{storyLabel}</p>
+      <p class="mt-2 truncate text-[13px] font-semibold">{story.at?.name ?? (story.title || "No story yet")}</p>
+      <p class="mt-0.5 text-[12px] text-muted">{story.at ? `Chapter ${story.at.chapter} of 5` : "Read from the latest save."}</p>
+      <div class="mt-auto flex gap-1 pt-3">
+        {#each CHAPTERS as c (c.n)}
+          {@const fill = chapterFill(c.n, story.at, story.pct)}
+          <div class="h-1 flex-1 overflow-hidden rounded-sm bg-white/8" title="Chapter {c.n}">
+            <div class="h-full {fill === 100 ? 'bg-ok' : 'bg-accent'} transition-[width] duration-700" style:width="{fill}%"></div>
+          </div>
+        {/each}
+      </div>
+    </section>
+    <section class="panel flex flex-col px-4 py-3.5">
+      <p class="eyebrow">Achievements</p>
+      {#if saves?.awards}
+        <p class="mt-3 num text-[32px] leading-none">{saves.awards.score}<span class="text-[16px] text-muted">G</span></p>
+        <p class="mt-2 text-[13px] text-muted">{saves.awards.unlocked} of {saves.awards.total} unlocked</p>
+        <div class="mt-auto pt-3">
+          <div class="h-1 overflow-hidden rounded-sm bg-white/8">
+            <div class="h-full bg-accent" style:width="{(saves.awards.total ? (saves.awards.unlocked / saves.awards.total) * 100 : 0)}%"></div>
+          </div>
+          <button type="button" class="mt-2 text-[12px] font-semibold text-muted hover:text-fg" onclick={() => app.open("awards")}>The list</button>
         </div>
-      {/each}
-    </div>
-    <div class="mt-2 flex gap-4 text-[12px] font-semibold text-muted">
-      <button type="button" class="hover:text-fg" onclick={() => void app.run(() => api.openSaves(inst.id))}><FolderOpen class="mr-1 inline size-3.5" />Save folder</button>
-      <button type="button" class="hover:text-fg" onclick={() => app.open("saves")}>Jump to a chapter</button>
-      <button type="button" class="hover:text-fg" onclick={() => onTab("overview")}>Frame rate</button>
-    </div>
-  </section>
+      {:else}
+        <p class="mt-3 num text-[32px] leading-none text-faint">—</p>
+        <p class="mt-2 text-[13px] text-muted">Not read yet</p>
+        <p class="mt-auto pt-3 text-[12px] text-faint">They unlock as the story goes on. The list stays in the save.</p>
+      {/if}
+    </section>
+    <section class="panel flex flex-col px-4 py-3.5">
+      <p class="eyebrow">Saves</p>
+      <p class="mt-3 num text-[32px] leading-none">{story.slots}</p>
+      <p class="mt-2 text-[13px] text-muted">{story.slots === 1 ? "Story slot in this build" : "Story slots in this build"}</p>
+      <div class="mt-auto flex gap-4 pt-3 text-[12px] font-semibold text-muted">
+        <button type="button" class="hover:text-fg" onclick={() => app.open("saves")}>Jump to a chapter</button>
+        <button type="button" class="hover:text-fg" onclick={() => void app.run(() => api.openSaves(inst.id))}><FolderOpen class="mr-1 inline size-3.5" />Folder</button>
+      </div>
+    </section>
+  </div>
 
   <section>
     <div class="mb-2 flex items-baseline gap-3">

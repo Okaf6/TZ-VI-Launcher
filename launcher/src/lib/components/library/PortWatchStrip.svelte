@@ -91,7 +91,7 @@
             <circle cx="27" cy="27" r={R} fill="none" stroke="rgb(255 255 255 / 0.08)" stroke-width="5" />
             <circle cx="27" cy="27" r={R} fill="none" stroke={scoreTone} stroke-width="5" stroke-linecap="round" stroke-dasharray={C} stroke-dashoffset={C * (1 - Math.min(100, score ?? 0) / 100)} class="transition-[stroke-dashoffset] duration-1000 ease-[var(--ease-out)]" />
           </svg>
-          <span class="num absolute inset-0 grid place-items-center text-[20px]"><CountUp value={score} decimals={0} /></span>
+          <span class="num absolute inset-0 grid place-items-center text-[13px]"><CountUp value={score} decimals={1} /></span>
         </div>
         <div class="min-w-0">
           <p class="flex items-center gap-1.5 eyebrow"><Trophy class="size-3" />PortWatch score</p>

@@ -6,7 +6,7 @@ class PortWatchStore {
   data = $state<PortWatch | null>(null);
   loading = $state(false);
   error = $state<string | null>(null);
-  rt = $state<RtMode>("off");
+  rt = $state<RtMode>("best");
   list = $derived<Entry[]>(entries(this.data, this.rt));
 
   async load(force = false) {

@@ -118,7 +118,7 @@
                   <span class="block truncate font-medium">{e.name}</span>
                   <span class="block truncate text-[11px] text-faint">{inst ? "Installed" : "Open to install"}</span>
                 </span>
-                {#if scoreOf(m) != null}<span class="num text-[18px] text-accent-strong">{num(scoreOf(m), 0)}</span>{/if}
+                {#if scoreOf(m) != null}<span class="num text-[18px] text-accent-strong">{num(scoreOf(m))}</span>{/if}
               </button>
             {/each}
           </div>

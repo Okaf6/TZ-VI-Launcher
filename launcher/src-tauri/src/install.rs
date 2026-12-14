@@ -154,6 +154,9 @@ pub struct BuildPrefs {
     /// Optional shader-replace folder. Empty = beside the exe.
     #[serde(default)]
     pub shader_replace: String,
+    /// Output size set at start (`LARP_RESOLUTION`). Empty follows the build's own default.
+    #[serde(default)]
+    pub resolution: String,
 }
 
 impl Default for BuildPrefs {
@@ -182,8 +185,18 @@ impl Default for BuildPrefs {
             ds_lightbar: ds_lightbar_default(),
             mfg_unlocker: String::new(),
             shader_replace: String::new(),
+            resolution: String::new(),
         }
     }
+}
+
+/// A known output size for `LARP_RESOLUTION`, or none when the build should keep its own.
+pub fn output_resolution(raw: &str) -> Option<&'static str> {
+    const SIZES: &[&str] = &[
+        "3840x2400", "3840x2160", "3440x1440", "2560x1600", "2560x1440", "1920x1200", "1920x1080", "1680x1050", "1664x936", "1280x800", "1280x720",
+    ];
+    let s = raw.trim();
+    SIZES.iter().copied().find(|x| x.eq_ignore_ascii_case(s))
 }
 
 impl Install {
@@ -923,7 +936,7 @@ pub struct LaunchChoice {
 /// goes to it as arguments (never through a shell), and the script mode needs the build's
 /// own `bin\launch.ps1`.
 #[tauri::command]
-pub fn set_launch(choice: LaunchChoice) -> Result<Install, String> {
+pub fn set_launch(mut choice: LaunchChoice) -> Result<Install, String> {
     let mut install = load(&choice.id).ok_or("not installed")?;
     if !install.exes.contains(&choice.exe) {
         return Err("that program is not part of this build".into());
@@ -938,6 +951,13 @@ pub fn set_launch(choice: LaunchChoice) -> Result<Install, String> {
     }
     if !choice.prefs.console.is_empty() && choice.prefs.console != "series-s" && choice.prefs.console != "series-x" {
         return Err("console is series-s or series-x".into());
+    }
+    match output_resolution(&choice.prefs.resolution) {
+        Some(size) => choice.prefs.resolution = size.to_owned(),
+        None if choice.prefs.resolution.trim().is_empty() || choice.prefs.resolution.eq_ignore_ascii_case("default") => {
+            choice.prefs.resolution.clear();
+        }
+        None => return Err("resolution is one of the output sizes, or empty".into()),
     }
     install.launch = choice.launch;
     install.exe = choice.exe;

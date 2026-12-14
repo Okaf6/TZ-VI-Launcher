@@ -3,7 +3,7 @@
   // Everything is matched here, on the PC: nothing is sent anywhere.
   import { Dialog } from "bits-ui";
   import {
-    Search, CornerDownLeft, Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, Save, Radar, Info, LifeBuoy, HardDrive, Boxes, PowerOff, Sparkles, SlidersHorizontal, Keyboard, FolderOpen, Gamepad2, Palette, CircleHelp,
+    Search, CornerDownLeft, Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, Save, Trophy, Radar, Info, LifeBuoy, HardDrive, Boxes, PowerOff, Sparkles, SlidersHorizontal, Keyboard, FolderOpen, Gamepad2, Palette, CircleHelp,
   } from "@lucide/svelte";
   import type { Component } from "svelte";
   import { api } from "$lib/api/commands";
@@ -33,6 +33,7 @@
     { route: "builds", title: "Builds", icon: LayoutList, words: "install download update releases" },
     { route: "mods", title: "Mods", icon: Puzzle, words: "plugins addons dll" },
     { route: "saves", title: "Saves", icon: Save, words: "save games backups import export" },
+    { route: "awards", title: "Achievements", icon: Trophy, words: "gamerscore unlocked awards xbox list" },
     { route: "sessions", title: "Sessions", icon: History, words: "fps frame rate history played" },
     { route: "console", title: "Console", icon: Terminal, words: "log output errors" },
     { route: "crash", title: "Crash helper", icon: LifeBuoy, words: "crash error exit code fix help" },
@@ -49,8 +50,7 @@
     { key: "settings-game", title: "Game folder", words: "game files path pick console picture series s x controls" },
     { key: "settings-setups", title: "Setups", words: "save load share setup" },
     { key: "settings-source", title: "Building from source", words: "rust cargo c++ build tools visual studio" },
-    { key: "settings-launcher", title: "Launcher settings", words: "minimize while playing overlay fps ram vram data folder version updates" },
-    { key: "settings-overlay", title: "In-game overlay", words: "fps frame time ram vram cpu overlay" },
+    { key: "settings-launcher", title: "Launcher settings", words: "minimize while playing data folder version updates" },
   ];
 
   const items = $derived.by((): Item[] => {

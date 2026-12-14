@@ -149,7 +149,7 @@
                     <div class="meter w-28">
                       <div class="absolute inset-y-0 left-0" style:width="{Math.max(4, Math.min(100, score))}%" style:background="color-mix(in oklab, var(--accent) 80%, white)"></div>
                     </div>
-                    <span class="tabular text-muted">{Math.round(score)}%</span>
+                    <span class="tabular text-muted">{num(score)}</span>
                   </div>
                 {:else}<span class="text-faint">—</span>{/if}
               </td>

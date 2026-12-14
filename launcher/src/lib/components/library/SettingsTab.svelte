@@ -28,6 +28,23 @@
   let packs = $state<SettingsPack[]>([]);
   let packing = $state(false);
   const running = $derived(app.running === inst.id);
+  let chip = $state("display");
+  let find = $state("");
+  let changedOnly = $state(false);
+  const chips = [
+    ["display", "Display"],
+    ["hud", "HUD and stats"],
+    ["memory", "Memory"],
+    ["upscaling", "Upscaling"],
+    ["frames", "Frames"],
+    ["quality", "Quality"],
+    ["shadows", "Shadows"],
+    ["textures", "Textures"],
+    ["water", "Water and volumetrics"],
+    ["variables", "Variables"],
+    ["setup", "Setup"],
+  ] as const;
+  const pictureChip = $derived(["display", "hud", "upscaling", "frames", "quality", "shadows", "textures", "water"].includes(chip));
   /** Prefs with Vodka-launcher defaults when an older install.json omits a field. */
   const p = $derived({
     ...inst.prefs,
@@ -51,6 +68,7 @@
     ds_lightbar: inst.prefs.ds_lightbar || "dynamic",
     mfg_unlocker: inst.prefs.mfg_unlocker ?? "",
     shader_replace: inst.prefs.shader_replace ?? "",
+    resolution: inst.prefs.resolution ?? "",
   });
 
   async function refreshPacks() {
@@ -213,7 +231,21 @@
   </div>
 {/snippet}
 
-<div class="flex flex-col gap-8">
+<div class="flex flex-col gap-6">
+  <div class="flex flex-wrap items-center gap-2">
+    <label class="field min-w-56 flex-1">
+      <input bind:value={find} placeholder="Search settings" class="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint" />
+    </label>
+    <span class="text-[12px] text-muted">Changed only</span>
+    <Switch label="Changed only" bind:checked={changedOnly} />
+  </div>
+  <div class="flex flex-wrap gap-1.5">
+    {#each chips as [id, name] (id)}
+      <button type="button" class="chip press" aria-pressed={chip === id} onclick={() => (chip = id)}>{name}</button>
+    {/each}
+  </div>
+
+  {#if chip === "display"}
   <section>
     <h3 class="eyebrow">Starting</h3>
     <p class="mt-1 mb-3 text-xs text-muted">Only for this build. Saved right away and kept after a restart.</p>
@@ -287,9 +319,12 @@
       </div>
     </div>
   </section>
+  {/if}
 
+  {#if chip === "variables"}
   <section>
-    <h3 class="eyebrow">Overrides &amp; entitlements</h3>
+    <h3 class="eyebrow">Variables</h3>
+    <p class="mt-1 mb-3 text-xs text-muted">A variable wins over the game's own menu, so leave one unset unless you need it.</p>
     <p class="mt-1 mb-3 text-xs text-muted">Same flags Vodka's launcher sets. Every PortWatch build that reads them uses them; the rest ignore them.</p>
     <div class="panel flex flex-col divide-y divide-line p-0!">
       <div class={row}>
@@ -334,9 +369,11 @@
       </div>
     </div>
   </section>
+  {/if}
 
+  {#if chip === "memory"}
   <section>
-    <h3 class="eyebrow">Engine &amp; performance</h3>
+    <h3 class="eyebrow">Memory</h3>
     <p class="mt-1 mb-3 text-xs text-muted">Launch-time <code class="font-mono">LARP_*</code> switches (Vodka Advanced). Safe defaults match Vodka's launcher.</p>
     <div class="panel flex flex-col divide-y divide-line p-0!">
       <div class={row}>
@@ -493,9 +530,11 @@
       </div>
     </div>
   </section>
+  {/if}
 
+  {#if chip === "variables"}
   <section>
-    <h3 class="eyebrow">DualSense</h3>
+    <h3 class="eyebrow">Controller</h3>
     <p class="mt-1 mb-3 text-xs text-muted">PlayStation pad features. Off by default for Xbox pads so rumble/triggers stay stock (same as Vodka's launcher).</p>
     <div class="panel flex flex-col divide-y divide-line p-0!">
       <div class={row}>
@@ -552,8 +591,9 @@
       </div>
     </div>
   </section>
+  {/if}
 
-  {#if inst.launch !== "script" && cli && cli.flags.length}
+  {#if chip === "setup" && inst.launch !== "script" && cli && cli.flags.length}
     <section>
       <h3 class="eyebrow">What this build accepts</h3>
       <p class="mt-1 mb-3 text-xs text-muted">
@@ -586,7 +626,7 @@
     </section>
   {/if}
 
-  {#if inst.launch === "script" && inst.has_script}
+  {#if chip === "display" && inst.launch === "script" && inst.has_script}
     <section>
       <div class="flex items-end gap-3">
         <div class="flex-1">
@@ -617,8 +657,11 @@
     </section>
   {/if}
 
-  <PictureSettings {inst} />
+  {#if pictureChip}
+    <PictureSettings {inst} group={chip} query={find} {changedOnly} />
+  {/if}
 
+  {#if chip === "setup"}
   <section data-jump="build-setups">
     <h3 class="eyebrow">Setups</h3>
     <p class="mt-1 mb-3 text-xs text-muted">
@@ -651,8 +694,9 @@
       <p class="mt-3 text-sm text-muted">No saved setups yet. Name one above and press Save.</p>
     {/if}
   </section>
+  {/if}
 
-  {#if tools.length}
+  {#if chip === "setup" && tools.length}
     <section>
       <h3 class="eyebrow">Tools in the build</h3>
       <p class="mt-1 mb-3 text-xs text-muted">Extra scripts the build ships. Each opens in its own window. Play does not need them.</p>

@@ -22,6 +22,9 @@ export function repoName(repo: string | null | undefined): string {
 export function modeOf(b: PwBuild | null, rt: RtMode): PwMode | null {
   if (!b) return null;
   if (rt === "best") {
+    // PortWatch's headline is the build's own `rt` mode (the one its main score is).
+    const headline = b.rt === "on" || b.rt === "off" ? b.modes?.[b.rt] : null;
+    if (headline && scoreOf(headline) != null) return headline;
     const off = b.modes?.off ?? b;
     const on = b.modes?.on ?? null;
     if (!on) return off;

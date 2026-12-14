@@ -58,7 +58,7 @@ const COMMANDS: &[&str] = &[
     "delete_session",
     "set_session_note",
     "live_play",
-    "overlay_sample",
+    "pc_meters",
     "disk_usage",
     "disk_clean",
     "build_updates",

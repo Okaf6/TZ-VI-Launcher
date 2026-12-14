@@ -4,6 +4,7 @@
 //! its source with cargo, and starts it on the game folder the user picked.
 //! Everything it keeps is under `%LOCALAPPDATA%\tzvi-launcher`.
 
+mod achievements;
 mod cli_help;
 mod images;
 mod install;
@@ -89,8 +90,6 @@ pub fn run() {
         // The window starts hidden and shows once the page has painted, so it never flashes
         // white or see-through.
         .on_page_load(|webview, payload| {
-            // The overlay stays hidden until it is sitting on the game. Showing every window
-            // here also kept a window alive after the launcher was closed.
             if webview.label() == "main" && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 let _ = webview.window().show();
             }
@@ -99,10 +98,7 @@ pub fn run() {
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { .. } = event {
                     use tauri::Manager;
-                    let app = window.app_handle();
-                    overlay::shutdown(&app);
-                    // The overlay window used to keep the process in Task Manager after this closed.
-                    app.exit(0);
+                    window.app_handle().exit(0);
                 }
             }
         })
@@ -172,7 +168,7 @@ pub fn run() {
             sessions::delete_session,
             sessions::set_session_note,
             play::live_play,
-            overlay::overlay_sample,
+            overlay::pc_meters,
             disk::disk_usage,
             disk::disk_clean,
             updates::build_updates,

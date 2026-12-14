@@ -957,31 +957,50 @@ html[data-layout="rail"] .installed-count { display: none; }
 html[data-layout="rail"] .app-nav { padding-inline: 0.35rem; }
 html[data-layout="rail"] .app-nav button { justify-content: center; padding-inline: 0; }
 html[data-layout="rail"] .app-installed button { justify-content: center; padding-inline: 0.35rem; }
-html[data-layout="top"] .app-body { flex-direction: column; }
+html[data-layout="top"] .app-body { flex-direction: column; overflow: hidden; }
 html[data-layout="top"] .app-side {
   width: auto;
+  height: auto;
+  max-height: none;
+  flex: 0 0 auto;
   flex-direction: row;
   align-items: center;
   gap: 0.5rem;
   padding: 0 0.5rem;
 }
+html[data-layout="top"] .app-side > .h-px { display: none; }
 html[data-layout="top"] .app-side .brand { padding: 0.4rem 0.5rem; }
 html[data-layout="top"] .side-scroll {
+  flex: 1 1 auto;
   flex-direction: row;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+html[data-layout="top"] .app-nav {
+  flex: 1 1 auto;
+  flex-direction: row;
+  flex-wrap: nowrap;
   align-items: center;
   overflow-x: auto;
   min-width: 0;
 }
-html[data-layout="top"] .app-nav {
-  flex: 1;
-  flex-direction: row;
-  overflow-x: auto;
-  min-width: 0;
+html[data-layout="top"] .app-nav > p { display: none; }
+html[data-layout="top"] .app-nav button {
+  width: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
-html[data-layout="top"] .app-nav button { width: auto; }
 html[data-layout="top"] .app-installed,
 html[data-layout="top"] .side-foot { display: none; }
-html[data-layout="top"] .stage { margin: 0 8px 8px; }
+html[data-layout="top"] .stage {
+  height: auto;
+  min-height: 0;
+  flex: 1 1 0;
+  margin: 0 8px 8px;
+}
 html[data-layout="top"] .app-nav > .pointer-events-none { display: none; }
 html[data-layout="right"] .app-body { flex-direction: row-reverse; }
 html[data-layout="right"] .stage { margin: 0 0 8px 8px; }

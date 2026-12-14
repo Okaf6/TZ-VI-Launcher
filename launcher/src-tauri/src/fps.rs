@@ -110,6 +110,7 @@ pub fn frame_on_line(line: &str) -> Option<(f64, Option<f64>)> {
 }
 
 /// The frame time the build wrote on the same line ("64.9 ms/frame"), when it wrote one.
+#[allow(dead_code)]
 pub fn reported_frame_ms(line: &str) -> Option<f64> {
     let lower = line.to_ascii_lowercase();
     let at = lower.find("ms/frame").or_else(|| lower.find("ms |"))?;
@@ -414,6 +415,7 @@ fn game_title(root: &str, ours: &mut HashMap<u32, bool>) -> Option<(String, bool
 
 /// A window that belongs to the running build, in screen pixels.
 #[cfg(windows)]
+#[allow(dead_code)]
 pub struct GameBox {
     pub title: String,
     pub pid: u32,
@@ -427,8 +429,9 @@ pub struct GameBox {
 /// The game's window. `root_pid` is the process the launcher started (and its children: a
 /// start script is PowerShell, and the game is the program that script starts). A window of
 /// this launcher is never returned. A title that carries a frame rate wins; otherwise the
-/// largest visible window, so the overlay is there in menus too.
+/// largest visible window.
 #[cfg(windows)]
+#[allow(dead_code)]
 pub fn game_box(root: &std::path::Path, root_pid: u32) -> Option<GameBox> {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible};
@@ -482,6 +485,7 @@ pub fn game_box(root: &std::path::Path, root_pid: u32) -> Option<GameBox> {
 }
 
 #[cfg(windows)]
+#[allow(dead_code)]
 fn norm_path(path: &str) -> String {
     let lower = path.replace('/', "\\").to_lowercase();
     lower.strip_prefix(r"\\?\").unwrap_or(&lower).to_string()
@@ -489,6 +493,7 @@ fn norm_path(path: &str) -> String {
 
 /// The process the launcher started, plus every process it went on to start.
 #[cfg(windows)]
+#[allow(dead_code)]
 fn process_family(root_pid: u32) -> std::collections::HashSet<u32> {
     use std::collections::HashSet;
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -528,9 +533,9 @@ fn process_family(root_pid: u32) -> std::collections::HashSet<u32> {
     set
 }
 
-/// The game is the window in front. The overlay hides otherwise, so it does not sit on
-/// whatever was tabbed to.
+/// The game is the window in front.
 #[cfg(windows)]
+#[allow(dead_code)]
 pub fn game_in_front(root_pid: u32, game_pid: u32) -> bool {
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
@@ -548,6 +553,7 @@ pub fn game_in_front(root_pid: u32, game_pid: u32) -> bool {
 }
 
 #[cfg(windows)]
+#[allow(dead_code)]
 fn image_under(pid: u32, root: &str) -> bool {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};

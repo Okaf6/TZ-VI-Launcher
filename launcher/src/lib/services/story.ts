@@ -210,7 +210,7 @@ export function place(title: string): StoryPlace | null {
     for (const name of INDEX.keys()) {
       if (name.length >= 4 && key.includes(name) && (best === null || name.length > best.length)) best = name;
     }
-    if (best) {
+    if (best && (key === best || key.startsWith(`${best} `))) {
       const hit = INDEX.get(best);
       if (hit !== undefined) return atMain(hit);
     }
@@ -223,25 +223,44 @@ export function place(title: string): StoryPlace | null {
 
 /** The newest story slot, not the first autosave by folder name. An older manual save stays behind.
  *  A built-in pack has no write time: its autosave is the place, as before. */
-export function currentStory(slots: { name: string; title: string; at?: number }[]): { title: string; at: StoryPlace | null } {
+export function currentStory(slots: { name: string; title: string; at?: number; pct?: number | null }[]): { title: string; at: StoryPlace | null; pct: number | null } {
   const sarc = slots.filter((s) => s.name.startsWith("SARC"));
-  const timed = sarc.some((s) => (s.at ?? 0) > 0);
-  if (!timed) {
-    const autos = sarc.find((s) => /^\(Autosave\)/i.test(s.title));
-    const at = autos ? place(autos.title) : null;
-    if (autos && at) return { title: at.name, at };
+  const own = (s: { pct?: number | null } | undefined) => (s?.pct != null && s.pct >= 0 && s.pct <= 100 ? s.pct : null);
+  // The game loads the autosave. A newer manual slot is an older mission the
+  // player kept, and it must not pull the chapter bar backwards.
+  const autos = sarc.find((s) => /^\(Autosave\)/i.test(s.title));
+  if (autos) {
+    const at = place(autos.title);
+    const pct = own(autos) ?? at?.pct ?? null;
+    if (at || pct != null) return { title: at?.name ?? autos.title.replace(/^\(Autosave\)\s*/i, ""), at, pct };
   }
   const ranked = [...sarc].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
   for (const s of ranked) {
     const at = place(s.title);
-    if (at) return { title: at.name, at };
+    if (at || own(s) != null) return { title: at?.name ?? s.title, at, pct: own(s) ?? at?.pct ?? null };
   }
   const title = ranked[0]?.title.replace(/^\(Autosave\)\s*/i, "") ?? "";
-  return { title, at: null };
+  return { title, at: null, pct: null };
 }
 
-/** How full one chapter's segment is, 0–100, for a place in the story. */
-export function chapterFill(chapter: number, at: StoryPlace | null): number {
+const STORY_MISSIONS = CHAPTERS.reduce((n, c) => n + c.count, 0);
+
+/** How full one chapter's segment is, 0–100. A save header percent wins over the mission title. */
+export function chapterFill(chapter: number, at: StoryPlace | null, pct: number | null = null): number {
+  if (pct != null && pct >= 0 && pct <= 100) {
+    let start = 0;
+    for (const c of CHAPTERS) {
+      const from = (start / STORY_MISSIONS) * 100;
+      const to = ((start + c.count) / STORY_MISSIONS) * 100;
+      if (c.n === chapter) {
+        if (pct <= from) return 0;
+        if (pct >= to) return 100;
+        return Math.round(((pct - from) / (to - from)) * 100);
+      }
+      start += c.count;
+    }
+    return 0;
+  }
   let start = 0;
   for (const c of CHAPTERS) {
     if (c.n === chapter) {

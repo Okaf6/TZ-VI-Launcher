@@ -49,6 +49,9 @@ pub struct Slot {
     title: String,
     /// When the game last wrote this slot (seconds since 1970). 0 for a built-in save.
     at: u64,
+    /// Story completion stored in an ASAV header, 0–100. Absent on a header that has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pct: Option<f32>,
 }
 
 #[derive(Serialize)]
@@ -78,6 +81,9 @@ pub struct SavesView {
     custom: String,
     /// What is in the target now.
     current: Vec<Slot>,
+    /// Award flags from the latest story save. Absent when that save could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    awards: Option<crate::achievements::Awards>,
 }
 
 fn slot_ok(name: &str) -> bool {
@@ -96,9 +102,31 @@ fn written_at(path: &Path) -> u64 {
     std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-fn display_slot(name: &str, title: String, at: u64) -> Slot {
+/// The first `n` bytes of a file. The save body is hundreds of kilobytes;
+/// the percent only needs the header.
+fn read_prefix(path: &Path, n: usize) -> Vec<u8> {
+    let mut file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(_) => return Vec::new(),
+    };
+    let mut buf = vec![0u8; n];
+    let got = std::io::Read::read(&mut file, &mut buf).unwrap_or(0);
+    buf.truncate(got);
+    buf
+}
+
+fn story_pct(header: &[u8]) -> Option<f32> {
+    if header.len() < 0x15c || &header[..4] != b"ASAV" {
+        return None;
+    }
+    let bits = u32::from_le_bytes(header[0x158..0x15c].try_into().ok()?);
+    let pct = f32::from_bits(bits);
+    (pct.is_finite() && (0.0..=100.0).contains(&pct)).then_some(pct)
+}
+
+fn display_slot(name: &str, title: String, at: u64, header: &[u8]) -> Slot {
     let kind = name.split('~').next().unwrap_or(name).to_string();
-    Slot { name: kind, title, at }
+    Slot { name: kind, title, at, pct: story_pct(header) }
 }
 
 /// Slot order: Player first, then SARC0000…, settings last.
@@ -135,7 +163,11 @@ fn slots_in(user: &Path) -> Vec<Slot> {
             let v = newest_version(&e.path())?;
             let header_path = v.join("1");
             let header = std::fs::read(&header_path).unwrap_or_default();
-            Some(display_slot(&name, title_of(&header), written_at(&header_path)))
+            // File 1 is the short title. The completion percent lives in the
+            // ASAV body (file 0), at the same offset the story header uses.
+            let body = read_prefix(&v.join("0"), 0x170);
+            let pct_src = if body.len() >= 0x15c { &body } else { &header };
+            Some(display_slot(&name, title_of(&header), written_at(&header_path), pct_src))
         })
         .collect();
     out.sort_by_key(slot_rank);
@@ -160,7 +192,7 @@ fn pack_info(p: &Pack) -> SaveInfo {
             full = true;
         }
         if file == "1" {
-            slots.push(display_slot(slot, title_of(baked::BLOBS[*blob]), 0));
+            slots.push(display_slot(slot, title_of(baked::BLOBS[*blob]), 0, baked::BLOBS[*blob]));
         }
     }
     slots.sort_by_key(slot_rank);
@@ -461,21 +493,47 @@ fn read_stored(root: &Path, prefix: &str) -> Vec<SaveInfo> {
     out
 }
 
+/// The newest story slot's save body. An autosave wins over a newer manual slot.
+fn story_body(user: &Path) -> Option<PathBuf> {
+    let mut best: Option<(bool, u64, PathBuf)> = None;
+    for e in std::fs::read_dir(user).ok()?.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("SARC") {
+            continue;
+        }
+        let Some(v) = newest_version(&e.path()) else { continue };
+        let header = std::fs::read(v.join("1")).unwrap_or_default();
+        let auto = title_of(&header).to_ascii_lowercase().contains("autosave");
+        let body = v.join("0");
+        if !body.is_file() {
+            continue;
+        }
+        let at = written_at(&v.join("1"));
+        let rank = (auto, at);
+        if best.as_ref().is_none_or(|b| rank > (b.0, b.1)) {
+            best = Some((auto, at, body));
+        }
+    }
+    best.map(|(_, _, p)| p)
+}
+
 fn view(build: Option<&str>) -> SavesView {
     let builtin = baked::PACKS.iter().map(pack_info).collect();
     let target = target_saves(build).ok();
+    let user = target.as_deref().map(user_dir);
     SavesView {
         builtin,
         kept: read_stored(&kept_dir(), "kept"),
         backups: read_stored(&backups_dir(), "backup"),
-        current: target.as_deref().map(|t| slots_in(&user_dir(t))).unwrap_or_default(),
+        current: user.as_deref().map(slots_in).unwrap_or_default(),
+        awards: user.as_deref().and_then(story_body).and_then(|p| crate::achievements::read(&p).ok()),
         target: target.map(|t| t.display().to_string()).unwrap_or_default(),
         custom: custom().map(|c| c.display().to_string()).unwrap_or_default(),
     }
 }
 
 fn empty_view() -> SavesView {
-    SavesView { builtin: Vec::new(), kept: Vec::new(), backups: Vec::new(), target: String::new(), custom: String::new(), current: Vec::new() }
+    SavesView { builtin: Vec::new(), kept: Vec::new(), backups: Vec::new(), target: String::new(), custom: String::new(), current: Vec::new(), awards: None }
 }
 
 #[tauri::command]

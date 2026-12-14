@@ -16,57 +16,16 @@ export interface Config {
   theme?: string;
   /** The shared save folder, or "" for each build's own. */
   save_dir: string;
-  /** The window drawn on the game. Off until Settings turns it on. */
-  overlay: OverlayCfg;
 }
 
-/** Which numbers the in-game overlay draws, and which corner of the game it sits in. */
-export interface OverlayCfg {
-  on: boolean;
-  corner: "tl" | "tr" | "bl" | "br";
-  fps: boolean;
-  avg: boolean;
-  low1: boolean;
-  frame: boolean;
-  draws: boolean;
-  ram: boolean;
-  vram: boolean;
-  game_ram: boolean;
-  cpu: boolean;
-  gpu: boolean;
-  /** "compact", "bars" or "graph". */
-  style: "compact" | "bars" | "graph";
-  /** The colour of the numbers and the graph. */
-  color: "white" | "green" | "amber" | "cyan";
-}
-
-/** One reading while a build is running. Missing numbers are ones the build has not reported yet. */
-export interface OverlayView {
-  fps: number | null;
-  avg: number | null;
-  low1: number | null;
-  frame_ms: number | null;
-  draws: number | null;
+/** One reading of this PC, for the graphs beside the console log. */
+export interface PcMeters {
+  cpu: number | null;
   ram_used: number;
   ram_total: number;
+  gpu: number | null;
   vram_used: number | null;
   vram_total: number | null;
-  game_ram: number | null;
-  cpu: number | null;
-  corner: OverlayCfg["corner"];
-  show_fps: boolean;
-  show_avg: boolean;
-  show_low1: boolean;
-  show_frame: boolean;
-  show_draws: boolean;
-  show_ram: boolean;
-  show_vram: boolean;
-  show_game_ram: boolean;
-  show_cpu: boolean;
-  gpu: number | null;
-  show_gpu: boolean;
-  style: OverlayCfg["style"];
-  color: OverlayCfg["color"];
 }
 
 /** A saved setup, kept under the launcher's data folder. */
@@ -114,6 +73,8 @@ export interface BuildPrefs {
   ds_lightbar: string;
   mfg_unlocker: string;
   shader_replace: string;
+  /** Output size (`LARP_RESOLUTION`). Empty keeps the build's own default. */
+  resolution?: string;
 }
 
 export interface ModRecord {
@@ -260,7 +221,7 @@ export interface ModFile {
   name: string;
   on: boolean;
   size: number;
-  place: "mods" | "shvi";
+  place: "mods" | "shvi" | "beside";
   from: string | null;
 }
 
@@ -542,6 +503,8 @@ export interface SaveSlot {
   title: string;
   /** When the game last wrote it (seconds since 1970). 0 for a built-in save. */
   at: number;
+  /** Story completion the save header stores, 0–100, when the header has it. */
+  pct?: number | null;
 }
 
 export interface SaveInfo {
@@ -558,6 +521,25 @@ export interface SaveInfo {
   picture?: string | null;
 }
 
+export interface Award {
+  id: string;
+  name: string;
+  about: string;
+  points: number;
+  secret: boolean;
+  unlocked: boolean;
+}
+
+/** Award flags read from the latest story save. Absent when that save could not be read. */
+export interface Awards {
+  score: number;
+  score_total: number;
+  unlocked: number;
+  total: number;
+  percent?: number | null;
+  items: Award[];
+}
+
 export interface SavesView {
   builtin: SaveInfo[];
   /** Saves the player kept from a build. */
@@ -566,6 +548,7 @@ export interface SavesView {
   target: string;
   custom: string;
   current: SaveSlot[];
+  awards?: Awards | null;
 }
 
 export interface ModProfile {

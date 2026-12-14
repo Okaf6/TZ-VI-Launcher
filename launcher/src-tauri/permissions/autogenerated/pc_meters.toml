@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pc-meters"
+description = "Enables the pc_meters command without any pre-configured scope."
+commands.allow = ["pc_meters"]
+
+[[permission]]
+identifier = "deny-pc-meters"
+description = "Denies the pc_meters command without any pre-configured scope."
+commands.deny = ["pc_meters"]

@@ -12,6 +12,7 @@
   import ModsPage from "./pages/ModsPage.svelte";
   import SessionsPage from "./pages/SessionsPage.svelte";
   import SavesPage from "./pages/SavesPage.svelte";
+  import AwardsPage from "./pages/AwardsPage.svelte";
   import ConsolePage from "./pages/ConsolePage.svelte";
   import SystemPage from "./pages/SystemPage.svelte";
   import PortWatchPage from "./pages/PortWatchPage.svelte";
@@ -76,6 +77,7 @@
             {:else if app.route === "builds"}<BuildsPage />
             {:else if app.route === "mods"}<ModsPage />
             {:else if app.route === "saves"}<SavesPage />
+            {:else if app.route === "awards"}<AwardsPage />
             {:else if app.route === "sessions"}<SessionsPage />
             {:else if app.route === "console"}<ConsolePage />
             {:else if app.route === "system"}<SystemPage />

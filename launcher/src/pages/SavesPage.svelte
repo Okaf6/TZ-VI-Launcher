@@ -100,6 +100,7 @@
     return out;
   }
   const latest = (slots: SaveSlot[]) => currentStory(slots).title || null;
+  const pctLabel = (n: number) => (Number.isInteger(n) ? `${n}%` : `${n.toFixed(1)}%`);
   const points = $derived(
     (view?.current ?? [])
       .filter((s) => s.name.startsWith("SARC"))
@@ -235,8 +236,27 @@
           <p class="font-medium">No saves</p>
           <p class="mt-1 text-xs text-muted">The game starts a new story. Pick a save below to start further in.</p>
         {:else if view}
-          {@const l = latest(view.current)}
-          {#if l}<p class="font-medium">Last autosave: {l}</p>{/if}
+          {@const now = currentStory(view.current)}
+          {#if now.at || now.pct != null}
+            {@const shown = now.pct ?? now.at?.pct}
+            <div class="chapter relative mb-3 h-28 overflow-hidden rounded-lg" style="--hue: {now.at ? (now.at.chapter * 57) % 360 : 260}">
+              <span class="absolute -right-1 -bottom-6 font-display text-[96px] leading-none font-bold text-white/10 select-none">{now.at ? now.at.chapter : "?"}</span>
+              <div class="absolute top-3 left-4">
+                <p class="text-[10px] font-bold tracking-[0.16em] text-white/60 uppercase">{now.at ? `Chapter ${now.at.chapter}` : "Save"}</p>
+                <p class="mt-1 font-display text-[20px] leading-none font-bold tracking-wide text-white uppercase">{now.title || "In the game"}</p>
+              </div>
+              {#if shown != null}
+                <div class="absolute inset-x-4 bottom-3">
+                  <div class="flex items-center justify-between text-[10px] font-bold tracking-[0.1em] text-white/60 uppercase">
+                    <span>{now.at ? `Mission ${now.at.index} of ${now.at.total}` : "Story"}</span><span>{pctLabel(shown)}</span>
+                  </div>
+                  <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/15"><div class="h-full rounded-full bg-white/80" style:width="{Math.min(100, shown)}%"></div></div>
+                </div>
+              {/if}
+            </div>
+          {:else if now.title}
+            <p class="font-medium">Last autosave: {now.title}</p>
+          {/if}
           <p class="mt-1 text-xs text-muted">{slotCount(view.current)} save {slotCount(view.current) === 1 ? "slot" : "slots"}</p>
           <Button class="mt-3" size="sm" variant="ghost" onclick={() => void app.run(() => api.openSaves(shared ? null : build || null))}><FolderOpen class="size-3.5" />Open the save folder</Button>
           <div class="mt-3 flex flex-wrap gap-1.5">
@@ -266,16 +286,28 @@
         {#each points as s, k (s.name)}
           {@const title = s.title.replace(/^\(Autosave\)\s*/, "")}
           {@const at = place(title)}
+          {@const shown = s.pct ?? at?.pct}
           {@const newest = k === 0}
-          <article class="panel flex flex-col gap-2 p-3" style="--hue: {at ? (at.chapter * 57) % 360 : 260}">
-            <div>
-              <p class="text-[10px] font-bold tracking-[0.16em] text-faint uppercase">{at ? `Chapter ${at.chapter}` : "Save"}{at?.pct != null ? ` · ${at.pct}%` : ""}</p>
-              <p class="mt-1 truncate font-display text-[18px] leading-tight font-bold tracking-wide uppercase">{title || s.name}</p>
-              <p class="mt-0.5 text-[11px] text-faint">{s.at ? dateTimeOfEpoch(s.at) : ""}{s.title.startsWith("(Autosave)") ? " · autosave" : ""}</p>
+          <article class="panel flex flex-col overflow-hidden p-0!" style="--hue: {at ? (at.chapter * 57) % 360 : 260}">
+            <div class="chapter relative h-28">
+              <span class="absolute -right-1 -bottom-6 font-display text-[96px] leading-none font-bold text-white/10 select-none">{at ? at.chapter : "?"}</span>
+              <div class="absolute inset-x-3 top-3">
+                <p class="text-[10px] font-bold tracking-[0.16em] text-white/60 uppercase">{at ? `Chapter ${at.chapter}` : "Save"}</p>
+                <p class="mt-1 truncate font-display text-[18px] leading-tight font-bold tracking-wide text-white uppercase">{title || s.name}</p>
+              </div>
+              {#if shown != null}
+                <div class="absolute inset-x-3 bottom-2.5">
+                  <div class="mb-1 text-right text-[10px] font-bold tracking-[0.1em] text-white/60">{pctLabel(shown)}</div>
+                  <div class="h-1 overflow-hidden rounded-full bg-white/15"><div class="h-full rounded-full bg-white/80" style:width="{Math.min(100, shown)}%"></div></div>
+                </div>
+              {/if}
             </div>
-            <Button size="sm" variant={newest ? "ghost" : "primary"} disabled={busy || newest && s.title.startsWith("(Autosave)")} onclick={() => { rewind = s; rewindOpen = true; }}>
-              {newest && s.title.startsWith("(Autosave)") ? "In the game now" : "Put this back"}
-            </Button>
+            <div class="flex flex-col gap-2 p-3">
+              <p class="text-[11px] text-faint">{s.at ? dateTimeOfEpoch(s.at) : ""}{s.title.startsWith("(Autosave)") ? " · autosave" : ""}</p>
+              <Button size="sm" variant={newest ? "ghost" : "primary"} disabled={busy || newest && s.title.startsWith("(Autosave)")} onclick={() => { rewind = s; rewindOpen = true; }}>
+                {newest && s.title.startsWith("(Autosave)") ? "In the game now" : "Put this back"}
+              </Button>
+            </div>
           </article>
         {/each}
       </div>
@@ -424,3 +456,12 @@
     </div>
   {/if}
 </Sheet>
+
+<style>
+  .chapter {
+    background:
+      radial-gradient(120% 90% at 0% 0%, hsl(var(--hue) 70% 42% / 0.85), transparent 60%),
+      radial-gradient(100% 120% at 100% 100%, hsl(calc(var(--hue) + 40) 75% 30% / 0.9), transparent 55%),
+      linear-gradient(135deg, hsl(var(--hue) 40% 14%), hsl(calc(var(--hue) + 30) 45% 9%));
+  }
+</style>

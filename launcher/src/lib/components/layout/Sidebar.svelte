@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, ArrowUpCircle, Download, Save, Radar, Info, LifeBuoy, HardDrive, Palette, ChevronRight, CircleHelp } from "@lucide/svelte";
+  import { Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, ArrowUpCircle, Download, Save, Trophy, Radar, Info, LifeBuoy, HardDrive, Palette, ChevronRight, CircleHelp } from "@lucide/svelte";
   import type { Component } from "svelte";
   import { app, type Route } from "$lib/stores/app.svelte";
   import { jobs } from "$lib/stores/jobs.svelte";
@@ -20,6 +20,7 @@
       items: [
         { route: "mods", label: "Mods", icon: Puzzle },
         { route: "saves", label: "Saves", icon: Save },
+        { route: "awards", label: "Achievements", icon: Trophy },
         { route: "sessions", label: "Sessions", icon: History },
         { route: "console", label: "Console", icon: Terminal },
         { route: "crash", label: "Crash helper", icon: LifeBuoy },
@@ -44,7 +45,7 @@
   let installedOpen = $state(false);
 
   function pickInstall(id: string) {
-    const here = app.route === "library" || app.route === "build" || app.route === "mods" || app.route === "saves" || app.route === "sessions" || app.route === "console" || app.route === "crash";
+    const here = app.route === "library" || app.route === "build" || app.route === "mods" || app.route === "saves" || app.route === "awards" || app.route === "sessions" || app.route === "console" || app.route === "crash";
     if (here) void app.select(id);
     else app.openBuild(id);
   }

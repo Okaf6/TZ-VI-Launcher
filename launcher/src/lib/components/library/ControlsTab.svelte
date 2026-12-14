@@ -76,6 +76,26 @@
   const clash = $derived(file ? conflicts(file.bindings, values) : {});
   const clashCount = $derived(Object.keys(clash).length);
 
+  let feel = $state<"mouse" | "camera" | "vehicle" | "controller" | "keys">("mouse");
+  const feelTabs = [
+    ["mouse", "Mouse"],
+    ["camera", "Camera"],
+    ["vehicle", "Vehicle"],
+    ["controller", "Controller"],
+    ["keys", "Key bindings"],
+  ] as const;
+  const mouseKeys = new Set(["sensitivity", "ads_sensitivity", "invert_y", "wheel_invert", "NativeAim", "AimSensitivity", "Sensitivity", "InvertY", "MenuMouse", "WheelWeaponSwitch", "lmb_melee"]);
+  const cameraKeys = new Set(["vehicle_auto_center", "flight_mouse", "VehicleAutoCenter"]);
+  const vehicleKeys = new Set(["keyboard_driving", "KeyboardDriving"]);
+  function feelOf(key: string): "mouse" | "camera" | "vehicle" | "controller" {
+    if (mouseKeys.has(key)) return "mouse";
+    if (cameraKeys.has(key)) return "camera";
+    if (vehicleKeys.has(key)) return "vehicle";
+    return "controller";
+  }
+  const feelOptions = $derived(file && feel !== "keys" ? file.options.filter((o) => feelOf(o.key) === feel) : []);
+  const feelName = $derived(feelTabs.find((t) => t[0] === feel)?.[1] ?? "Mouse");
+
   const groups = $derived(
     file
       ? GROUPS.map((g) => ({
@@ -172,11 +192,64 @@
       {/if}
     </section>
 
+    <div class="flex flex-wrap gap-1.5">
+      {#each feelTabs as [id, name] (id)}
+        <button type="button" class="chip press" aria-pressed={feel === id} onclick={() => (feel = id)}>{name}</button>
+      {/each}
+    </div>
+
+    {#if feel !== "keys"}
+      <section class="panel p-0">
+        <h3 class="border-b border-line px-4 py-2.5 eyebrow">{feelName}</h3>
+        <div class="flex flex-col divide-y divide-line">
+          {#each feelOptions as o (o.key)}
+            {@const picks = CHOICES[o.key]}
+            <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-6 px-4 py-3.5">
+              <div class="min-w-0">
+                <p class="text-[13px] font-medium">{o.label}</p>
+                <p class="mt-0.5 text-[11px] text-faint">{o.about}</p>
+              </div>
+              {#if o.kind === "bool"}
+                <Switch label={o.label} checked={opts[o.key] === "1"} disabled={running} onChange={(v) => (opts[o.key] = v ? "1" : "0")} />
+              {:else if o.kind === "choice" || o.kind === "text" || picks}
+                <Select
+                  class="w-44"
+                  label={o.label}
+                  disabled={running}
+                  value={opts[o.key] ?? o.default}
+                  options={picks ?? [{ value: opts[o.key] ?? o.default, label: opts[o.key] ?? o.default }]}
+                  onChange={(v) => (opts[o.key] = v)}
+                />
+              {:else}
+                <label class="field w-28">
+                  <input
+                    type="number"
+                    min={o.min}
+                    max={o.max}
+                    step={o.kind === "float" || o.key === "AimSensitivity" ? "0.0001" : "0.05"}
+                    disabled={running}
+                    value={opts[o.key]}
+                    oninput={(e) => (opts[o.key] = e.currentTarget.value)}
+                    class="num min-w-0 flex-1 bg-transparent text-right text-[13px] outline-none"
+                    aria-label={o.label}
+                  />
+                </label>
+              {/if}
+            </div>
+          {:else}
+            <p class="px-4 py-4 text-[13px] text-muted">Nothing in this group for this build.</p>
+          {/each}
+        </div>
+      </section>
+    {/if}
+
     <div class="flex items-center gap-3">
-      <label class="field w-72">
-        <Search class="size-3.5 text-faint" />
-        <input bind:value={query} placeholder="Find an action or a key" class="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint" />
-      </label>
+      {#if feel === "keys"}
+        <label class="field w-72">
+          <Search class="size-3.5 text-faint" />
+          <input bind:value={query} placeholder="Find an action or a key" class="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint" />
+        </label>
+      {/if}
       <span class="flex-1"></span>
       {#if dirty}
         <span class="text-xs text-muted">{dirty} change{dirty === 1 ? "" : "s"}</span>
@@ -185,6 +258,7 @@
       {/if}
     </div>
 
+    {#if feel === "keys"}
     <div class="grid grid-cols-2 gap-4 max-xl:grid-cols-1">
       {#each groups as g, gi (g.name)}
         <section class="panel rise p-0" style="--i: {gi}">
@@ -228,47 +302,7 @@
         </section>
       {/each}
     </div>
-
-    <section class="panel p-0">
-      <h3 class="border-b border-line px-4 py-2.5 eyebrow">Mouse, aim &amp; sprint</h3>
-      <div class="flex flex-col divide-y divide-line">
-        {#each file.options as o (o.key)}
-          {@const picks = CHOICES[o.key]}
-          <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-6 px-4 py-3.5">
-            <div class="min-w-0">
-              <p class="text-[13px] font-medium">{o.label}</p>
-              <p class="mt-0.5 text-[11px] text-faint">{o.about}</p>
-            </div>
-            {#if o.kind === "bool"}
-              <Switch label={o.label} checked={opts[o.key] === "1"} disabled={running} onChange={(v) => (opts[o.key] = v ? "1" : "0")} />
-            {:else if o.kind === "choice" || o.kind === "text" || picks}
-              <Select
-                class="w-44"
-                label={o.label}
-                disabled={running}
-                value={opts[o.key] ?? o.default}
-                options={picks ?? [{ value: opts[o.key] ?? o.default, label: opts[o.key] ?? o.default }]}
-                onChange={(v) => (opts[o.key] = v)}
-              />
-            {:else}
-              <label class="field w-28">
-                <input
-                  type="number"
-                  min={o.min}
-                  max={o.max}
-                  step={o.kind === "float" || o.key === "AimSensitivity" ? "0.0001" : "0.05"}
-                  disabled={running}
-                  value={opts[o.key]}
-                  oninput={(e) => (opts[o.key] = e.currentTarget.value)}
-                  class="num min-w-0 flex-1 bg-transparent text-right text-[13px] outline-none"
-                  aria-label={o.label}
-                />
-              </label>
-            {/if}
-          </div>
-        {/each}
-      </div>
-    </section>
+    {/if}
   </div>
 {/if}
 

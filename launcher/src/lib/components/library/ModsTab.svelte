@@ -62,6 +62,7 @@
 
   const shvi = $derived(mods?.files.filter((f) => f.place === "shvi") ?? []);
   const loose = $derived(mods?.files.filter((f) => f.place === "mods") ?? []);
+  const beside = $derived(mods?.files.filter((f) => f.place === "beside") ?? []);
 </script>
 
 {#snippet fileList(title: string, about: string, files: NonNullable<typeof mods>["files"])}
@@ -133,6 +134,10 @@
         {/each}
       </div>
     </section>
+
+    {#if beside.length}
+      {@render fileList("Beside the program", "Loaded next to the program. Menyoo is dxgi.dll. Off renames it to .off. A mod profile leaves these as they are.", beside)}
+    {/if}
 
     {@render fileList("Mods folder", "Every .asi and .dll in the build's mods folder. Off renames a file to .off, so the build skips it.", loose)}
 

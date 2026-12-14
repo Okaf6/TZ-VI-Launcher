@@ -5,7 +5,7 @@
   import { system } from "$lib/stores/system.svelte";
   import { toasts } from "$lib/stores/toast.svelte";
   import { dateOf } from "$lib/services/format";
-  import type { ConsoleKind, Controls, OverlayCfg } from "$lib/types";
+  import type { ConsoleKind, Controls } from "$lib/types";
   import Button from "$lib/components/ui/Button.svelte";
   import Segmented from "$lib/components/ui/Segmented.svelte";
   import Switch from "$lib/components/ui/Switch.svelte";
@@ -17,44 +17,6 @@
     const s = await app.run(() => api.setChoices(choices));
     if (s) app.apply(s);
   }
-
-  const overlay = $derived<OverlayCfg>(c?.overlay ?? {
-    on: false, corner: "tl", fps: true, avg: false, low1: false, frame: false, draws: false, ram: true, vram: true, game_ram: false, cpu: false, gpu: false, style: "compact", color: "white",
-  });
-
-  function patchOverlay(part: Partial<OverlayCfg>) {
-    void save({ overlay: { ...overlay, ...part } });
-  }
-
-  const corners = [
-    { id: "tl" as const, label: "Top left" },
-    { id: "tr" as const, label: "Top right" },
-    { id: "bl" as const, label: "Bottom left" },
-    { id: "br" as const, label: "Bottom right" },
-  ];
-  const meters = [
-    { key: "fps" as const, label: "FPS" },
-    { key: "avg" as const, label: "Session average" },
-    { key: "low1" as const, label: "1% low" },
-    { key: "frame" as const, label: "Frame time" },
-    { key: "draws" as const, label: "Draws" },
-    { key: "ram" as const, label: "RAM" },
-    { key: "vram" as const, label: "VRAM" },
-    { key: "game_ram" as const, label: "This build's RAM" },
-    { key: "cpu" as const, label: "CPU" },
-    { key: "gpu" as const, label: "GPU" },
-  ];
-  const styles = [
-    { id: "compact" as const, label: "Numbers" },
-    { id: "bars" as const, label: "Bars" },
-    { id: "graph" as const, label: "Graph" },
-  ];
-  const colors = [
-    { id: "white" as const, label: "White" },
-    { id: "green" as const, label: "Green" },
-    { id: "amber" as const, label: "Amber" },
-    { id: "cyan" as const, label: "Cyan" },
-  ];
 
   async function pickGame() {
     const s = await app.run(() => api.chooseGame());
@@ -178,35 +140,6 @@
           <p class="text-xs text-muted">Off by default: the launcher stays open while the game runs. Turn this on to tuck the window away until the game closes.</p>
         </div>
         <Switch label="Minimize while playing" checked={c.minimize} onChange={(v) => void save({ minimize: v })} />
-      </div>
-      <div class="px-4 py-3.5" data-jump="settings-overlay">
-        <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-6">
-          <div>
-            <p class="font-medium">In-game overlay</p>
-            <p class="text-xs text-muted">Off until this is on. A short line of numbers in a corner of the game, the same kind of counter Vodka draws. It hides when the game is not the window in front, and it does not take mouse clicks. Closing the launcher removes it.</p>
-          </div>
-          <Switch label="In-game overlay" checked={overlay.on} onChange={(v) => patchOverlay({ on: v })} />
-        </div>
-        {#if overlay.on}
-          <div class="mt-3 flex flex-wrap gap-1.5">
-            {#each styles as style (style.id)}
-              <button type="button" class="rounded-full px-2.5 py-1 text-xs {overlay.style === style.id ? 'bg-accent text-accent-ink' : 'bg-white/5 text-muted'}" aria-pressed={overlay.style === style.id} onclick={() => patchOverlay({ style: style.id })}>{style.label}</button>
-            {/each}
-            {#each colors as color (color.id)}
-              <button type="button" class="rounded-full px-2.5 py-1 text-xs {overlay.color === color.id ? 'bg-accent text-accent-ink' : 'bg-white/5 text-muted'}" aria-pressed={overlay.color === color.id} onclick={() => patchOverlay({ color: color.id })}>{color.label}</button>
-            {/each}
-          </div>
-          <div class="mt-2 flex flex-wrap gap-1.5">
-            {#each corners as corner (corner.id)}
-              <button type="button" class="rounded-full px-2.5 py-1 text-xs {overlay.corner === corner.id ? 'bg-accent text-accent-ink' : 'bg-white/5 text-muted'}" aria-pressed={overlay.corner === corner.id} onclick={() => patchOverlay({ corner: corner.id })}>{corner.label}</button>
-            {/each}
-          </div>
-          <div class="mt-2 flex flex-wrap gap-1.5">
-            {#each meters as meter (meter.key)}
-              <button type="button" class="rounded-full px-2.5 py-1 text-xs {overlay[meter.key] ? 'bg-white/12 text-text' : 'bg-white/5 text-faint'}" aria-pressed={overlay[meter.key]} onclick={() => patchOverlay({ [meter.key]: !overlay[meter.key] })}>{meter.label}</button>
-            {/each}
-          </div>
-        {/if}
       </div>
       <div class={row}>
         <div class="min-w-0">
