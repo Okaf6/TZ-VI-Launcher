@@ -37,7 +37,7 @@
 
 <div class="page-glow h-full overflow-y-auto px-8 pt-8 pb-10">
   <h1 class="page-title flex items-center gap-3"><span class="icon-well"><Settings /></span>Settings</h1>
-  <p class="mt-1 mb-6 text-muted">Saved here and kept after a restart. A build still starts the way its own script says. You can change that on the build's Settings tab.</p>
+  <p class="mt-1 mb-6 text-muted">Saved here and kept after a restart. A build's picture, start, and named setups stay on that build's Settings tab.</p>
 
   {#if c}
   <div class="settings-cols">
@@ -93,45 +93,6 @@
 
     </section>
     <section>
-    <h3 class="mb-3 eyebrow" data-jump="settings-setups">Setups</h3>
-    <div class="mb-8 panel px-4 py-3.5 text-sm text-muted">
-      Named setups (like a build's start, options and picture) live on each build's <button type="button" class="text-accent-strong hover:underline" onclick={() => app.openBuild(app.selected?.id ?? app.installs[0]?.id ?? "", "settings")}>Settings</button> tab now, next to that build's other choices.
-    </div>
-
-    </section>
-    <section>
-    <h3 class="mb-3 eyebrow" data-jump="settings-source">Building from source</h3>
-    <div class="mb-8 panel flex flex-col divide-y divide-line p-0!">
-      <div class={row}>
-        <div>
-          <p class="font-medium">Rust and Cargo</p>
-          <p class="text-xs text-muted">{system.tools?.cargo ? system.tools.version || "Found" : "Needed only when a build has no Windows release."}</p>
-        </div>
-        {#if !system.tools}
-          <span class="text-xs text-faint">Checking…</span>
-        {:else if system.tools.cargo}
-          <span class="text-xs text-ok">Ready</span>
-        {:else}
-          <Button variant="primary" onclick={() => void app.run(() => api.openUrl("https://rustup.rs/"))}>Download from rustup.rs<ExternalLink class="size-3.5" /></Button>
-        {/if}
-      </div>
-      <div class={row}>
-        <div>
-          <p class="font-medium">C++ build tools</p>
-          <p class="text-xs text-muted">The linker Rust uses. Install "Desktop development with C++".</p>
-        </div>
-        {#if !system.tools}
-          <span class="text-xs text-faint">Checking…</span>
-        {:else if system.tools.msvc}
-          <span class="text-xs text-ok">Ready</span>
-        {:else}
-          <Button variant="primary" onclick={() => void app.run(() => api.openUrl("https://visualstudio.microsoft.com/visual-cpp-build-tools/"))}>Download from Microsoft<ExternalLink class="size-3.5" /></Button>
-        {/if}
-      </div>
-    </div>
-
-    </section>
-    <section>
     <h3 class="mb-3 eyebrow" data-jump="settings-launcher">Launcher</h3>
     <div class="mb-8 panel flex flex-col divide-y divide-line p-0!">
       <div class={row}>
@@ -172,6 +133,37 @@
           {/if}
           <Button busy={checking} onclick={() => void checkLauncher()}>Check now</Button>
         </div>
+      </div>
+    </div>
+    </section>
+    <section>
+    <h3 class="mb-3 eyebrow" data-jump="settings-source">Building from source</h3>
+    <div class="mb-8 panel flex flex-col divide-y divide-line p-0!">
+      <div class={row}>
+        <div>
+          <p class="font-medium">Rust and Cargo</p>
+          <p class="text-xs text-muted">{system.tools?.cargo ? system.tools.version || "Found" : "Needed only when a build has no Windows release."}</p>
+        </div>
+        {#if !system.tools}
+          <span class="text-xs text-faint">Checking…</span>
+        {:else if system.tools.cargo}
+          <span class="text-xs text-ok">Ready</span>
+        {:else}
+          <Button variant="primary" onclick={() => void app.run(() => api.openUrl("https://rustup.rs/"))}>Download from rustup.rs<ExternalLink class="size-3.5" /></Button>
+        {/if}
+      </div>
+      <div class={row}>
+        <div>
+          <p class="font-medium">C++ build tools</p>
+          <p class="text-xs text-muted">The linker Rust uses. Install "Desktop development with C++".</p>
+        </div>
+        {#if !system.tools}
+          <span class="text-xs text-faint">Checking…</span>
+        {:else if system.tools.msvc}
+          <span class="text-xs text-ok">Ready</span>
+        {:else}
+          <Button variant="primary" onclick={() => void app.run(() => api.openUrl("https://visualstudio.microsoft.com/visual-cpp-build-tools/"))}>Download from Microsoft<ExternalLink class="size-3.5" /></Button>
+        {/if}
       </div>
     </div>
     </section>

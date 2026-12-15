@@ -157,6 +157,28 @@ pub struct BuildPrefs {
     /// Output size set at start (`LARP_RESOLUTION`). Empty follows the build's own default.
     #[serde(default)]
     pub resolution: String,
+    /// Raise the title's simulation-step cap while a vodka or larp build is running.
+    #[serde(default)]
+    pub sim_patch: bool,
+    /// Cap in milliseconds, 70 to 250. The game's own cap is 66.67.
+    #[serde(default = "sim_cap_default")]
+    pub sim_cap_ms: u16,
+    /// ReVive: pipeline wait per frame. "" leaves the runtime's default. "8" or "4".
+    #[serde(default)]
+    pub fix_pipeline_ms: String,
+    /// ReVive: "" fast cores, "free" lets Windows place them, "ccd" keeps one Ryzen die.
+    #[serde(default)]
+    pub fix_cores: String,
+    /// ReVive: frame generation without a separate HUD picture. Helps cutscene crashes.
+    #[serde(default)]
+    pub fix_fg_hudless: bool,
+    /// ReVive: record what the card was doing when the device is lost.
+    #[serde(default)]
+    pub fix_dred: bool,
+}
+
+fn sim_cap_default() -> u16 {
+    150
 }
 
 impl Default for BuildPrefs {
@@ -186,6 +208,12 @@ impl Default for BuildPrefs {
             mfg_unlocker: String::new(),
             shader_replace: String::new(),
             resolution: String::new(),
+            sim_patch: false,
+            sim_cap_ms: sim_cap_default(),
+            fix_pipeline_ms: String::new(),
+            fix_cores: String::new(),
+            fix_fg_hudless: false,
+            fix_dred: false,
         }
     }
 }
@@ -282,8 +310,30 @@ pub fn all() -> Vec<Install> {
                 .collect()
         })
         .unwrap_or_default();
-    list.sort_by(|a, b| b.installed.cmp(&a.installed));
+    let order = crate::play::config().install_order;
+    list.sort_by(|a, b| {
+        let ia = order.iter().position(|id| id == &a.id);
+        let ib = order.iter().position(|id| id == &b.id);
+        match (ia, ib) {
+            (Some(x), Some(y)) => x.cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => b.installed.cmp(&a.installed),
+        }
+    });
     list
+}
+
+/// The installed list, in the order the player dropped the rows.
+#[tauri::command]
+pub fn reorder_installs(ids: Vec<String>) -> Result<Vec<Install>, String> {
+    if ids.len() > 64 || ids.iter().any(|id| !valid_id(id)) {
+        return Err("not a list of builds".into());
+    }
+    let mut c = crate::play::config();
+    c.install_order = ids.into_iter().filter(|id| load(id).is_some()).collect();
+    crate::play::save_config(&c)?;
+    Ok(all())
 }
 
 // ---------------------------------------------------------------------------

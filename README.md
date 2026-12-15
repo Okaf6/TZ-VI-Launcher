@@ -17,7 +17,7 @@
 ## The window
 
 <p align="center">
-<img src="docs/screens/PlayOverview.png" alt="A build's overview" width="48%">
+<img src="docs/screens/NavBar.png" alt="The sidebar, with the installed builds" width="48%">
 <img src="docs/screens/Builds.png" alt="Every build PortWatch tracks" width="48%">
 </p>
 <p align="center">
@@ -25,7 +25,8 @@
 <img src="docs/screens/Sessions.png" alt="Sessions and their frame rates" width="48%">
 </p>
 <p align="center">
-<img src="docs/screens/LaunchSettings.png" alt="The build menu" width="48%">
+<img src="docs/screens/SessionsOverview.png" alt="A build's overview" width="48%">
+<img src="docs/screens/TZ-VI%20Settings.png" alt="TZ-VI Settings" width="48%">
 </p>
 
 ## Requirements

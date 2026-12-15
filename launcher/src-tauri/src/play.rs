@@ -106,6 +106,9 @@ pub struct Run {
     pub exe: String,
     /// Picture, mods and shaders as they were when the game started.
     pub setup: sessions::Setup,
+    /// The simulation cap this launcher wrote, so turning the setting off can put the stock value back.
+    pub sim_written: Option<f32>,
+    sim_try: std::time::Instant,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -137,6 +140,9 @@ pub struct Config {
     /// Set once the notes present at the first check were marked seen without showing them.
     #[serde(default)]
     pub notes_ready: bool,
+    /// Installed builds, in the order the player dragged them. Missing ids stay at the end.
+    #[serde(default)]
+    pub install_order: Vec<String>,
 }
 
 fn series_s() -> String {
@@ -169,7 +175,7 @@ fn no() -> bool {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { game_dir: String::new(), console: series_s(), controls: auto_controls(), selected: String::new(), minimize: false, accent: violet(), theme: night(), save_dir: String::new(), seen_notes: Vec::new(), notes_ready: false }
+        Config { game_dir: String::new(), console: series_s(), controls: auto_controls(), selected: String::new(), minimize: false, accent: violet(), theme: night(), save_dir: String::new(), seen_notes: Vec::new(), notes_ready: false, install_order: Vec::new() }
     }
 }
 
@@ -325,7 +331,16 @@ fn ensure_runtimes(dir: &Path) -> Result<(), String> {
     let core = dir.join("D3D12").join("D3D12Core.dll");
     let script_m = std::fs::metadata(&script).and_then(|m| m.modified()).ok();
     let stamp_m = std::fs::metadata(&stamp).and_then(|m| m.modified()).ok();
-    if core.is_file() && stamp_m.is_some_and(|t| script_m.is_none_or(|s| t >= s)) {
+    let text = std::fs::read_to_string(&script).unwrap_or_default();
+    // vodka-rdna (and any script that says so) will not start without the replacement
+    // shaders. Those are not in the zip: the script pulls them from that build's source.
+    let wants_shaders = text.contains("Shaders = @{");
+    let shaders_ok = !wants_shaders || crate::install::has_dxil(&dir.join("shader-replace"));
+    if core.is_file() && shaders_ok && stamp_m.is_some_and(|t| script_m.is_none_or(|s| t >= s)) {
+        return Ok(());
+    }
+    if core.is_file() && !shaders_ok {
+        crate::runtimes::install_components(dir, &["Shaders".into()])?;
         return Ok(());
     }
     crate::runtimes::install_listed(dir)?;
@@ -469,6 +484,9 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
         }
     }
     write_game_dir(&pkg, &c.game_dir);
+    if crate::revive_cfg::is_revive(&install.exe) {
+        let _ = crate::revive_cfg::apply(&game_exe, &console, &install.prefs);
+    }
     let logs = pkg.join("logs");
     for sub in ["cache", "data", "logs"] {
         let _ = std::fs::create_dir_all(pkg.join(sub));
@@ -588,6 +606,8 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
         app_dir: work,
         exe: install.exe.clone(),
         setup,
+        sim_written: None,
+        sim_try: std::time::Instant::now() - Duration::from_secs(3),
     });
     watch(app.clone());
     let _ = app.emit("run", Some(id));
@@ -814,6 +834,17 @@ fn watch(app: AppHandle) {
         let state = app.state::<AppState>();
         let ended = {
             let mut guard = state.run.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(run) = guard.as_mut() {
+                if run.sim_try.elapsed() >= Duration::from_secs(2) {
+                    run.sim_try = std::time::Instant::now();
+                    if let Some(inst) = install::load(&run.id) {
+                        if crate::simpatch::vodka_or_larp(&inst.exe) {
+                            let pid = run.child.id();
+                            let _ = crate::simpatch::sync(pid, inst.prefs.sim_patch, inst.prefs.sim_cap_ms, &mut run.sim_written);
+                        }
+                    }
+                }
+            }
             match guard.as_mut().map(|r| r.child.try_wait()) {
                 None => return, // Stop took it.
                 Some(Ok(None)) => None,

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Search, FolderOpen, Terminal } from "@lucide/svelte";
+  import { tick } from "svelte";
+  import { Search, FolderOpen, Terminal, ArrowDown } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
   import { bytes } from "$lib/services/format";
@@ -19,6 +20,9 @@
   let tail = $state<LogTail | null>(null);
   let filter = $state("");
   let box = $state<HTMLPreElement | null>(null);
+  /** Follow the newest line. Scrolling up leaves it; Newest turns it back on. */
+  let follow = $state(true);
+  let pinning = false;
   let graphs = $state(true);
   type Point = { cpu: number | null; ram: number | null; gpu: number | null; vram: number | null };
   let points = $state<Point[]>([]);
@@ -97,9 +101,36 @@
     return (q ? all.filter((l) => l.toLowerCase().includes(q)) : all).slice(-2000);
   });
 
+  function nearBottom(el: HTMLElement) {
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  }
+
+  function onLogScroll() {
+    if (pinning || !box) return;
+    follow = nearBottom(box);
+  }
+
+  function jumpNewest() {
+    follow = true;
+    pinning = true;
+    if (box) box.scrollTop = box.scrollHeight;
+    pinning = false;
+  }
+
+  $effect(() => {
+    void source;
+    follow = true;
+  });
+
   $effect(() => {
     void lines.length;
-    if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 120) box.scrollTop = box.scrollHeight;
+    const stick = follow;
+    void tick().then(() => {
+      if (!stick || !box) return;
+      pinning = true;
+      box.scrollTop = box.scrollHeight;
+      pinning = false;
+    });
   });
 
   const modLogs = $derived((tail?.sources ?? []).filter((x) => x.kind === "mod"));
@@ -230,8 +261,9 @@
           {#if counts.warnings}<span class="rounded bg-warn/12 px-1.5 py-0.5 text-[10px] font-bold tracking-[0.08em] text-warn uppercase tabular">{counts.warnings} warn</span>{/if}
           {#if counts.errors}<span class="rounded bg-bad/12 px-1.5 py-0.5 text-[10px] font-bold tracking-[0.08em] text-bad uppercase tabular">{counts.errors} error</span>{/if}
           {#if app.running === build}<span class="flex items-center gap-1.5 text-[10px] font-bold tracking-[0.1em] text-ok uppercase"><span class="live-dot size-1.5 rounded-full bg-ok"></span>Live</span>{/if}
+          {#if !follow}<button type="button" class="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-1 text-[11px] font-medium text-white" onclick={jumpNewest}><ArrowDown class="size-3" />Newest</button>{/if}
         </div>
-        <pre bind:this={box} class="log min-h-0 flex-1 overflow-auto py-3 font-mono text-[12px] leading-[1.7] selectable">{#if !tail.text}<span class="px-4 text-faint">This log is empty so far. It fills as it is written.</span>{:else}{#each lines as line, i (i)}{@const p = paint(line)}{#if p.kind === "head"}<span class="log-head">{p.name}</span>{:else}<span class="log-row {p.row}">{#if p.tag}<span class="log-tag {p.tagC}">{p.tag}</span> {/if}{#each p.parts as part, j (j)}<span class={part.c}>{part.t}</span>{/each}</span>{/if}{"\n"}{/each}{/if}</pre>
+        <pre bind:this={box} onscroll={onLogScroll} class="log min-h-0 flex-1 overflow-auto py-3 font-mono text-[12px] leading-[1.7] selectable">{#if !tail.text}<span class="px-4 text-faint">This log is empty so far. It fills as it is written.</span>{:else}{#each lines as line, i (i)}{@const p = paint(line)}{#if p.kind === "head"}<span class="log-head">{p.name}</span>{:else}<span class="log-row {p.row}">{#if p.tag}<span class="log-tag {p.tagC}">{p.tag}</span> {/if}{#each p.parts as part, j (j)}<span class={part.c}>{part.t}</span>{/each}</span>{/if}{"\n"}{/each}{/if}</pre>
       </div>
     {/if}
     </div>

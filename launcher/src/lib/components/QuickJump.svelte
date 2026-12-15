@@ -8,7 +8,7 @@
   import type { Component } from "svelte";
   import { api } from "$lib/api/commands";
   import { app, type Route } from "$lib/stores/app.svelte";
-  import { hasControls, isLarp } from "$lib/services/builds";
+  import { hasControls, isLarp, isRevive, vodkaOrLarp } from "$lib/services/builds";
   import type { SaveInfo } from "$lib/types";
 
   interface Item {
@@ -58,6 +58,7 @@
     for (const i of app.installs) {
       out.push({ id: `build-${i.id}`, title: i.name, hint: `${i.version} · build`, group: "Builds", icon: Boxes, words: `${i.repo} build open`, run: () => app.openBuild(i.id) });
       out.push({ id: `build-${i.id}-settings`, title: `${i.name} · Settings`, hint: "Build tab", group: "Builds", icon: SlidersHorizontal, words: "picture graphics options launch", run: () => app.openBuild(i.id, "settings") });
+      if (vodkaOrLarp(i) || isRevive(i)) out.push({ id: `build-${i.id}-tzvi`, title: `${i.name} · TZ-VI Settings`, hint: "Build tab", group: "Builds", icon: SlidersHorizontal, words: "simulation patch slow motion cap vodka larp revive fixes", run: () => app.openBuild(i.id, "tzvi") });
       out.push({ id: `build-${i.id}-setup`, title: `${i.name} · PC Setup`, hint: "Build tab", group: "Builds", icon: SlidersHorizontal, words: "pc setup driver vram hags pagefile gpu", run: () => app.openBuild(i.id, "setup") });
       out.push({ id: `build-${i.id}-mods`, title: `${i.name} · Mods`, hint: "Build tab", group: "Builds", icon: Puzzle, words: "mod profiles", run: () => app.openBuild(i.id, "mods") });
       if (hasControls(i) || isLarp(i)) out.push({ id: `build-${i.id}-controls`, title: `${i.name} · Controls`, hint: "Build tab", group: "Builds", icon: Keyboard, words: "keys key bindings keyboard mouse", run: () => app.openBuild(i.id, "controls") });

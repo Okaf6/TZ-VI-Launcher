@@ -226,6 +226,12 @@ fn title_settings_path(id: &str) -> Result<PathBuf, String> {
     if !install::valid_id(id) {
         return Err("not a build".into());
     }
+    if install::load(id).is_some_and(|i| crate::revive_cfg::is_revive(&i.exe)) {
+        let vx = crate::revive_cfg::settings_ini();
+        if vx.is_file() {
+            return Ok(vx);
+        }
+    }
     let data = install::data_dir(id);
     let mut found = Vec::new();
     if let Ok(dir) = std::fs::read_dir(&data) {

@@ -1,48 +1,59 @@
 <script lang="ts">
-  import { Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, ArrowUpCircle, Download, Save, Trophy, Radar, Info, LifeBuoy, HardDrive, Palette, ChevronRight, CircleHelp } from "@lucide/svelte";
+  import { DropdownMenu } from "bits-ui";
+  import { Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, ArrowUpCircle, Download, Save, Trophy, Radar, Info, LifeBuoy, HardDrive, Palette, ChevronRight, CircleHelp, Plus, FolderInput } from "@lucide/svelte";
   import type { Component } from "svelte";
+  import { api } from "$lib/api/commands";
   import { app, type Route } from "$lib/stores/app.svelte";
   import { jobs } from "$lib/stores/jobs.svelte";
   import { system } from "$lib/stores/system.svelte";
   import { installArt } from "$lib/stores/images.svelte";
   import Cover from "$lib/components/ui/Cover.svelte";
 
-  const groups: { label: string; items: { route: Route; label: string; icon: Component }[] }[] = [
-    {
-      label: "Play",
-      items: [
-        { route: "library", label: "Play", icon: Play },
-        { route: "builds", label: "Builds", icon: LayoutList },
-      ],
-    },
-    {
-      label: "Library",
-      items: [
-        { route: "mods", label: "Mods", icon: Puzzle },
-        { route: "saves", label: "Saves", icon: Save },
-        { route: "awards", label: "Achievements", icon: Trophy },
-        { route: "sessions", label: "Sessions", icon: History },
-        { route: "console", label: "Console", icon: Terminal },
-        { route: "crash", label: "Crash helper", icon: LifeBuoy },
-      ],
-    },
-    {
-      label: "This PC",
-      items: [
-        { route: "system", label: "System", icon: Cpu },
-        { route: "disk", label: "Disk usage", icon: HardDrive },
-        { route: "portwatch", label: "PortWatch", icon: Radar },
-        { route: "settings", label: "Settings", icon: Settings },
-        { route: "themes", label: "Themes", icon: Palette },
-        { route: "help", label: "Help", icon: CircleHelp },
-        { route: "about", label: "About", icon: Info },
-      ],
-    },
+  const primary: { route: Route; label: string; icon: Component }[] = [
+    { route: "library", label: "Play", icon: Play },
+    { route: "builds", label: "Builds", icon: LayoutList },
+    { route: "mods", label: "Mods", icon: Puzzle },
+    { route: "saves", label: "Saves", icon: Save },
+    { route: "sessions", label: "Sessions", icon: History },
+  ];
+  const more: { route: Route; label: string; icon: Component }[] = [
+    { route: "awards", label: "Achievements", icon: Trophy },
+    { route: "console", label: "Console", icon: Terminal },
+    { route: "crash", label: "Crash helper", icon: LifeBuoy },
+    { route: "system", label: "System", icon: Cpu },
+    { route: "disk", label: "Disk usage", icon: HardDrive },
+    { route: "portwatch", label: "PortWatch", icon: Radar },
+    { route: "settings", label: "Settings", icon: Settings },
+    { route: "themes", label: "Themes", icon: Palette },
+    { route: "help", label: "Help", icon: CircleHelp },
+    { route: "about", label: "About", icon: Info },
   ];
 
   const busy = $derived(Object.entries(jobs.map).filter(([, j]) => !j.finished).length);
-  /** The named list starts shut. The pictures stay out, so the builds are still there. */
-  let installedOpen = $state(false);
+  let installedOpen = $state(true);
+  let moreOpen = $state(false);
+
+  let dragId = $state<string | null>(null);
+
+  function onDragStart(id: string, event: DragEvent) {
+    dragId = id;
+    event.dataTransfer?.setData("text/plain", id);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+  }
+
+  async function onDrop(id: string) {
+    const from = dragId ?? "";
+    dragId = null;
+    if (!from || from === id) return;
+    const ids = app.installs.map((i) => i.id);
+    const a = ids.indexOf(from);
+    const b = ids.indexOf(id);
+    if (a < 0 || b < 0) return;
+    ids.splice(a, 1);
+    ids.splice(b, 0, from);
+    const next = await api.reorderInstalls(ids).catch(() => null);
+    if (next) app.installs = next;
+  }
 
   function pickInstall(id: string) {
     const here = app.route === "library" || app.route === "build" || app.route === "mods" || app.route === "saves" || app.route === "awards" || app.route === "sessions" || app.route === "console" || app.route === "crash";
@@ -53,6 +64,9 @@
   let mark = $state(0);
   const here = $derived(app.route === "build" ? "library" : app.route);
   $effect(() => {
+    if (more.some((item) => item.route === here)) moreOpen = true;
+  });
+  $effect(() => {
     void here;
     const btn = navEl?.querySelector<HTMLElement>("[aria-current='page']");
     mark = btn ? btn.offsetTop : 0;
@@ -61,52 +75,32 @@
 
 <aside class="app-side flex h-full max-h-full min-h-0 w-56 shrink-0 flex-col overflow-hidden">
   <div class="brand flex shrink-0 items-center gap-2.5 px-4 pt-2 pb-4">
-    <img src="/app.ico" alt="" class="size-8 rounded-lg shadow-[0_0_0_1px_rgb(255_255_255/0.1),0_10px_24px_-14px_var(--accent)]" />
+    <img src="/app.ico" alt="" class="size-7 rounded-md ring-1 ring-white/10" />
     <div class="brand-text min-w-0">
-      <p class="font-display text-[19px] leading-none font-bold tracking-wide uppercase">TZ-VI <span class="text-accent-strong">Launcher</span></p>
-      <button type="button" class="mt-1 text-[10px] font-bold tracking-[0.14em] text-faint uppercase hover:text-fg" onclick={() => app.open("about")}>Version {app.status?.version ?? ""}</button>
+      <p class="text-[13px] leading-none font-semibold tracking-tight">TZ-VI</p>
+      <button type="button" class="mt-1 text-[11px] text-faint hover:text-fg" onclick={() => app.open("about")}>{app.status?.version ?? ""}</button>
     </div>
   </div>
-  <div class="mx-4 mb-3 h-px bg-line"></div>
-
   <div class="side-scroll flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
-  <nav bind:this={navEl} class="app-nav relative flex flex-col gap-0.5 px-2" aria-label="Pages">
-    <div
-      class="pointer-events-none absolute inset-x-2 top-0 h-9 rounded-md bg-linear-to-r from-accent/16 to-white/3 transition-transform duration-400 ease-[var(--ease-out)]"
-      style:transform="translateY({mark}px)"
-    >
-      <span class="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-r bg-accent"></span>
-    </div>
-    {#each groups as group (group.label)}
-      <p class="nav-label px-2.5 pt-3 pb-1 text-[10px] font-bold tracking-[0.16em] text-faint uppercase">{group.label}</p>
-      {#each group.items as item (item.route)}
-        {@const Icon = item.icon}
-        {@const on = item.route === here}
-        <button
-          type="button"
-          aria-current={on ? "page" : undefined}
-          onclick={() => app.open(item.route)}
-          title={item.label}
-          class="group relative flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[11.5px] font-bold tracking-[0.1em] uppercase transition-colors duration-200 {on ? 'text-fg' : 'text-muted hover:text-fg'}"
-        >
-          <span class="grid size-6 place-items-center rounded-md transition-all duration-200 {on ? 'bg-accent/25 text-accent-strong' : 'text-muted group-hover:bg-white/6 group-hover:text-fg'}">
-            <Icon class="size-3.5 transition-transform duration-200 {on ? 'scale-110' : 'group-hover:scale-110'}" />
-          </span>
-          <span class="nav-label flex-1 text-left">{item.label}</span>
-          {#if item.route === "builds" && busy > 0}
-            <span class="flex items-center gap-1 rounded bg-accent-soft px-1.5 text-[11px] text-accent-strong"><Download class="size-3 animate-bounce" />{busy}</span>
-          {/if}
-        </button>
-      {/each}
-    {/each}
-  </nav>
-
   <div class="app-installed flex flex-col">
-    <button type="button" class="installed-label flex items-center gap-1.5 px-3 pt-2 pb-1.5 text-left" aria-expanded={installedOpen} onclick={() => (installedOpen = !installedOpen)}>
-      <ChevronRight class="size-3.5 shrink-0 text-muted transition-transform duration-200 {installedOpen ? 'rotate-90' : ''}" />
-      <span class="installed-words flex-1 text-[11px] font-bold tracking-[0.12em] text-fg uppercase">Installed</span>
-      <span class="installed-count text-[11px] font-bold text-muted tabular">{app.installs.length}</span>
-    </button>
+    <div class="installed-label flex items-center gap-1.5 px-3 pt-1 pb-1.5">
+      <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 text-left" aria-expanded={installedOpen} onclick={() => (installedOpen = !installedOpen)}>
+        <ChevronRight class="size-3.5 shrink-0 text-muted transition-transform duration-200 {installedOpen ? 'rotate-90' : ''}" />
+        <span class="installed-words flex-1 text-[12px] font-medium">Installed</span>
+        <span class="installed-count text-[11px] text-muted tabular">{app.installs.length}</span>
+      </button>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger class="grid size-6 place-items-center rounded-md text-muted hover:bg-white/6 hover:text-fg" aria-label="Add a build">
+          <Plus class="size-3.5" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content align="start" sideOffset={6} class="z-50 w-56 rounded-lg glass-pop p-1 animate-pop-in">
+            <DropdownMenu.Item class="flex h-8 cursor-default items-center gap-2.5 rounded-md px-2.5 text-[13px] outline-none data-highlighted:bg-accent/18" onSelect={() => app.open("builds")}><LayoutList class="size-4 text-muted" />From the list</DropdownMenu.Item>
+            <DropdownMenu.Item class="flex h-8 cursor-default items-center gap-2.5 rounded-md px-2.5 text-[13px] outline-none data-highlighted:bg-accent/18" onSelect={() => void app.importFolder()}><FolderInput class="size-4 text-muted" />From a folder</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    </div>
     {#if app.installs.length === 0}
       <p class="px-3 pb-2 text-xs text-faint">Nothing installed yet. Pick one on Builds.</p>
     {:else if !installedOpen}
@@ -139,9 +133,13 @@
         {@const current = app.selected?.id === inst.id}
         <button
           type="button"
+          draggable="true"
           onclick={() => pickInstall(inst.id)}
+          ondragstart={(e) => onDragStart(inst.id, e)}
+          ondragover={(e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "move"; }}
+          ondrop={() => void onDrop(inst.id)}
           style="--i: {n}"
-          class="rise group flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-200 {current ? 'bg-accent/10 ring-1 ring-accent/25 ring-inset' : 'hover:bg-white/4'}"
+          class="rise group flex w-full cursor-grab items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-200 active:cursor-grabbing {current ? 'bg-accent/10 ring-1 ring-accent/25 ring-inset' : 'hover:bg-white/4'} {dragId === inst.id ? 'opacity-50' : ''}"
         >
           <span class="relative shrink-0">
             <Cover name={inst.name} art={installArt(inst.id, inst.repo)} class="size-8 rounded-md ring-1 ring-white/8" />
@@ -161,6 +159,58 @@
     </div>
     {/if}
   </div>
+
+  <div class="mx-3 my-2 h-px bg-line"></div>
+
+  <nav bind:this={navEl} class="app-nav relative flex flex-col gap-0.5 px-2 pb-3" aria-label="Pages">
+    <div
+      class="pointer-events-none absolute inset-x-2 top-0 h-8 rounded-md bg-white/6 transition-transform duration-300 ease-[var(--ease-out)]"
+      style:transform="translateY({mark}px)"
+    >
+      <span class="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-r bg-accent"></span>
+    </div>
+    {#each primary as item (item.route)}
+      {@const Icon = item.icon}
+      {@const on = item.route === here}
+      <button
+        type="button"
+        aria-current={on ? "page" : undefined}
+        onclick={() => app.open(item.route)}
+        title={item.label}
+        class="group relative flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] font-medium transition-colors duration-150 {on ? 'text-fg' : 'text-muted hover:text-fg'}"
+      >
+        <span class="grid size-5 place-items-center {on ? 'text-fg' : 'text-faint group-hover:text-muted'}">
+          <Icon class="size-4" />
+        </span>
+        <span class="nav-label flex-1 text-left">{item.label}</span>
+        {#if item.route === "builds" && busy > 0}
+          <span class="flex items-center gap-1 rounded bg-accent-soft px-1.5 text-[11px] text-accent-strong"><Download class="size-3 animate-bounce" />{busy}</span>
+        {/if}
+      </button>
+    {/each}
+    <button type="button" class="flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] font-medium text-muted hover:text-fg" aria-expanded={moreOpen} onclick={() => (moreOpen = !moreOpen)}>
+      <ChevronRight class="size-4 text-faint transition-transform duration-200 {moreOpen ? 'rotate-90' : ''}" />
+      <span class="nav-label flex-1 text-left">More</span>
+    </button>
+    {#if moreOpen}
+      {#each more as item (item.route)}
+        {@const Icon = item.icon}
+        {@const on = item.route === here}
+        <button
+          type="button"
+          aria-current={on ? "page" : undefined}
+          onclick={() => app.open(item.route)}
+          title={item.label}
+          class="group relative flex h-8 items-center gap-2.5 rounded-md px-2 pl-8 text-[13px] font-medium transition-colors duration-150 {on ? 'text-fg' : 'text-muted hover:text-fg'}"
+        >
+          <span class="grid size-5 place-items-center {on ? 'text-fg' : 'text-faint group-hover:text-muted'}">
+            <Icon class="size-4" />
+          </span>
+          <span class="nav-label flex-1 text-left">{item.label}</span>
+        </button>
+      {/each}
+    {/if}
+  </nav>
   </div>
 
   {#if app.launcherUpdate?.available}

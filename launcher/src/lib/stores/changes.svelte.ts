@@ -10,6 +10,7 @@ const AREAS: Record<string, Area[]> = {
   choose_game: ["builds"],
   set_choices: ["builds"],
   set_launch: ["builds"],
+  reorder_installs: ["builds"],
   set_cli_option: ["builds"],
   rescan: ["builds", "mods"],
   uninstall: ["builds", "saves", "mods", "sessions", "shaders"],

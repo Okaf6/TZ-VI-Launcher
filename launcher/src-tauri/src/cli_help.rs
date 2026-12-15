@@ -61,8 +61,13 @@ pub struct LaunchForm {
 struct Cache {
     exe: String,
     mtime: u64,
+    /// Bumped when the help reading changes, so an old "no command" cache is read again.
+    #[serde(default)]
+    ver: u32,
     form: LaunchForm,
 }
+
+const FORM_VER: u32 = 2;
 
 #[derive(Serialize, Clone)]
 pub struct CliFlagView {
@@ -85,6 +90,8 @@ impl LaunchForm {
     pub fn starter(&self) -> String {
         match self.command.as_str() {
             "play" => r#"play "{game_exe}""#.into(),
+            "--play" if self.series == "console" => "--play --console {console}".into(),
+            "--play" => "--play".into(),
             "run" if self.series == "console" => r#"run "{game_exe}" --console {console} --execute"#.into(),
             "run" if self.execute => r#"run "{game_exe}" --execute"#.into(),
             "run" => r#"run "{game_exe}""#.into(),
@@ -110,7 +117,7 @@ fn cache_path(id: &str) -> PathBuf {
 pub fn cached(inst: &Install) -> Option<LaunchForm> {
     let exe = install::build_dir(&inst.id).join("app").join(&inst.exe);
     let cache: Cache = std::fs::read(cache_path(&inst.id)).ok().and_then(|b| serde_json::from_slice(&b).ok())?;
-    (cache.exe == inst.exe && cache.mtime == mtime(&exe)).then_some(cache.form)
+    (cache.ver == FORM_VER && cache.exe == inst.exe && cache.mtime == mtime(&exe)).then_some(cache.form)
 }
 
 /// Reads `--help` (once per program, then from `launch-form.json`) and, when the saved command
@@ -121,7 +128,9 @@ pub fn align(inst: &mut Install) {
     }
     let Some(form) = form_for(inst) else { return };
     let current = inst.args.trim();
-    if current.is_empty() || current == DEFAULT_ARGS {
+    // Lines the launcher wrote itself. A command the player typed is left as it is.
+    let automatic = current.is_empty() || current == DEFAULT_ARGS || current == "\"{game_exe}\"" || current == "{game_exe}";
+    if automatic {
         // A program whose help names play or run is started that way. One that
         // prints nothing (an imported build, a silent window) is started with the
         // game path on its own, not another build's command line.
@@ -147,16 +156,20 @@ pub fn form_for(inst: &Install) -> Option<LaunchForm> {
         // Remember the silence. A program that opens a window instead of printing help
         // would otherwise be started again every time the page asks.
         let form = LaunchForm { command: String::new(), execute: false, series: String::new(), flags: Vec::new() };
-        let cache = Cache { exe: inst.exe.clone(), mtime: mtime(&exe), form: form.clone() };
+        let cache = Cache { exe: inst.exe.clone(), mtime: mtime(&exe), ver: FORM_VER, form: form.clone() };
         if let Ok(bytes) = serde_json::to_vec_pretty(&cache) {
             let _ = std::fs::write(cache_path(&inst.id), bytes);
         }
         return Some(form);
     }
     let command = preferred_command(&top);
-    let sub = if command.is_empty() { String::new() } else { help_of(&exe, &[&command, "--help"]) };
+    let sub = if command.is_empty() || command.starts_with('-') {
+        top.clone()
+    } else {
+        help_of(&exe, &[&command, "--help"])
+    };
     let form = parse_form(&command, &sub);
-    let cache = Cache { exe: inst.exe.clone(), mtime: mtime(&exe), form: form.clone() };
+    let cache = Cache { exe: inst.exe.clone(), mtime: mtime(&exe), ver: FORM_VER, form: form.clone() };
     if let Ok(bytes) = serde_json::to_vec_pretty(&cache) {
         let _ = std::fs::write(cache_path(&inst.id), bytes);
     }
@@ -169,9 +182,20 @@ fn preferred_command(help: &str) -> String {
         "play".into()
     } else if commands.iter().any(|c| c == "run") {
         "run".into()
+    } else if usage_switch(help, "--play") {
+        // ReVIve and the same kind of program: `--play` starts the game. The game
+        // path is not an argument; the program already knows the folder.
+        "--play".into()
     } else {
         String::new()
     }
+}
+
+fn usage_switch(help: &str, flag: &str) -> bool {
+    help.lines().any(|line| {
+        let t = line.trim();
+        t.contains(flag) && !t.contains(&format!("{flag} <")) && (t.contains(".exe") || t.starts_with(flag))
+    })
 }
 
 fn command_names(help: &str) -> Vec<String> {
@@ -496,5 +520,14 @@ Options:
         assert!(form.execute);
         assert_eq!(form.series, "console");
         assert_eq!(form.starter(), r#"run "{game_exe}" --console {console} --execute"#);
+    }
+
+    #[test]
+    fn a_play_switch_does_not_take_the_game_path() {
+        let help = "Usage:\n  revive.exe --play                 start the game directly\nOptions:\n  --console auto|series-x|series-s  this console\n";
+        assert_eq!(preferred_command(help), "--play");
+        let form = parse_form("--play", help);
+        assert_eq!(form.series, "console");
+        assert_eq!(form.starter(), "--play --console {console}");
     }
 }

@@ -18,7 +18,7 @@ export interface Theme {
 }
 
 export const THEMES: Theme[] = [
-  { id: "night", name: "Night", line: "Black glass, purple only on the controls. The launcher's own look.", layout: "default", scheme: "dark", group: "dark", accent: "violet", keepAccent: true, swatch: ["#070708", "#141416", "#8b6cff"] },
+  { id: "night", name: "Night", line: "The build's picture behind a glass window, and a violet Play.", layout: "default", scheme: "dark", group: "dark", accent: "violet", keepAccent: true, swatch: ["#07070c", "#16161e", "#7c5cfc"] },
   { id: "dusk", name: "Dusk", line: "Warmer dark, a pink light, softer corners.", layout: "default", scheme: "dark", group: "dark", accent: "pink", swatch: ["#140d12", "#241820", "#ec5fa4"] },
   { id: "harbor", name: "Harbor", line: "Deep blue and a cyan accent.", layout: "default", scheme: "dark", group: "dark", accent: "cyan", swatch: ["#071018", "#10202c", "#22b8cf"] },
   { id: "ink", name: "Ink", line: "True black, a single blue.", layout: "default", scheme: "dark", group: "dark", accent: "cyan", swatch: ["#000000", "#111114", "#4c8dff"] },

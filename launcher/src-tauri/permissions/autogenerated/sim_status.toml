@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sim-status"
+description = "Enables the sim_status command without any pre-configured scope."
+commands.allow = ["sim_status"]
+
+[[permission]]
+identifier = "deny-sim-status"
+description = "Denies the sim_status command without any pre-configured scope."
+commands.deny = ["sim_status"]

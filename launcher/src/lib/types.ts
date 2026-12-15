@@ -75,6 +75,22 @@ export interface BuildPrefs {
   shader_replace: string;
   /** Output size (`LARP_RESOLUTION`). Empty keeps the build's own default. */
   resolution?: string;
+  /** Raise the simulation-step cap while vodka or larp is running. */
+  sim_patch?: boolean;
+  /** 70 to 250. The game's own cap is 66.67. */
+  sim_cap_ms?: number;
+  /** ReVive: "" default, "8" or "4" ms. */
+  fix_pipeline_ms?: string;
+  /** ReVive: "" fast cores, "free", or "ccd". */
+  fix_cores?: string;
+  fix_fg_hudless?: boolean;
+  fix_dred?: boolean;
+}
+
+export interface SimStatus {
+  running: boolean;
+  current_ms: number | null;
+  message: string;
 }
 
 export interface ModRecord {

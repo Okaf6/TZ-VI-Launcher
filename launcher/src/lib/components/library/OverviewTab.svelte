@@ -1,6 +1,6 @@
 <script lang="ts">
-  // A build's Overview: what players report (PortWatch), then your own numbers with their
-  // trend, your recent sessions, and the shaders. The side column holds PortWatch's details.
+  // A build's Overview: your numbers first, then sessions and shaders. PortWatch's
+  // score sits under that. The side column holds PortWatch's details.
   import CountUp from "$lib/components/ui/CountUp.svelte";
   import { CircleCheck, CircleAlert, Timer, Cpu, FolderSearch, TrendingUp, TrendingDown, History } from "@lucide/svelte";
   import { api } from "$lib/api/commands";
@@ -85,8 +85,6 @@
 </script>
 
 <div class="flex flex-col gap-6">
-  <PortWatchStrip {inst} />
-
   <div class="grid gap-6 {rail ? 'grid-cols-[minmax(0,1fr)_340px] max-lg:grid-cols-1' : 'grid-cols-1'}">
     <div class="flex min-w-0 flex-col gap-6">
       {#if running}
@@ -260,6 +258,7 @@
       {/if}
 
       {#if !running}<ShaderCard {inst} />{/if}
+      <PortWatchStrip {inst} />
     </div>
 
     {#if rail}<PortWatchRail {inst} />{/if}

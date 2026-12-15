@@ -183,6 +183,11 @@ pub(crate) fn install_listed(root: &Path) -> Result<(), String> {
     run_script(root, &names)
 }
 
+/// Runs the build's script for these component names only.
+pub(crate) fn install_components(root: &Path, names: &[String]) -> Result<(), String> {
+    run_script(root, names)
+}
+
 /// A path inside a PowerShell `-Command` string. Single quotes, with `'` doubled.
 fn ps_quote(path: &Path) -> String {
     format!("'{}'", path.display().to_string().replace('\'', "''"))

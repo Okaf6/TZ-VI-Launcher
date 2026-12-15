@@ -14,14 +14,16 @@
   import Button from "$lib/components/ui/Button.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
   import Segmented from "$lib/components/ui/Segmented.svelte";
-  import { installArt, images } from "$lib/stores/images.svelte";
+  import { installArt } from "$lib/stores/images.svelte";
   import Cover from "$lib/components/ui/Cover.svelte";
   import Confirm from "$lib/components/ui/Confirm.svelte";
 
   interface Props {
     inst: Install;
+    /** Centered launch, sitting on the build's picture. */
+    dock?: boolean;
   }
-  let { inst }: Props = $props();
+  let { inst, dock = false }: Props = $props();
 
   let confirmRemove = $state(false);
   let now = $state(nowSeconds());
@@ -72,9 +74,6 @@
   const consoleKind = $derived<ConsoleKind>(inst.prefs.console || app.status?.config.console || "series-s");
   const larp = $derived(isLarp(inst));
   const art = $derived(installArt(inst.id, inst.repo));
-  const artSrc = $derived(images.get(art));
-  /** A square picture (an avatar or logo) sits beside the name, not floating on the art. */
-  let square = $state(false);
 
   $effect(() => {
     if (!running) return;
@@ -99,47 +98,31 @@
   const item = "flex h-8 cursor-default items-center gap-2.5 rounded-md px-2.5 text-[13px] outline-none transition-colors data-highlighted:bg-accent/18 data-disabled:opacity-40";
 </script>
 
-<section class="@container relative min-h-44 shrink-0 overflow-hidden">
-  <!-- The art fades out at the bottom into the stage, so the page runs on under it. -->
-  <div class="absolute inset-0 [mask-image:linear-gradient(to_bottom,black_55%,transparent)]">
-    <Cover name={inst.name} {art} title tile={false} onShape={(w) => (square = !w)} class="ken-burns absolute inset-0" />
-  </div>
-  <div class="hero-veil absolute inset-0 bg-linear-to-r from-black/75 via-black/45 to-black/25"></div>
-  <div class="absolute inset-x-0 bottom-0 h-28 bg-linear-to-t from-[var(--stage)] to-transparent"></div>
-  <span class="shine-once"></span>
-
-  <div class="relative flex flex-col gap-4 px-6 py-5 @[720px]:flex-row @[720px]:items-end @[720px]:px-8">
-    {#if square && artSrc}
-      <div class="relative size-16 shrink-0 animate-[rise_600ms_var(--ease-out)_both] overflow-hidden rounded-xl shadow-[0_18px_40px_-14px_rgb(0_0_0/0.9)] ring-1 ring-white/20">
-        <img src={artSrc} alt="" class="size-full object-cover" />
-        <div class="absolute inset-0 bg-linear-to-tr from-black/20 via-transparent to-white/12"></div>
-      </div>
-    {/if}
-    <div class="min-w-0 w-full flex-1 animate-[rise_600ms_var(--ease-out)_both]">
-      <div class="flex flex-wrap items-center gap-2">
-        {#if running}<Badge tone="ok"><span class="live-dot size-1.5 rounded-full bg-ok"></span>Running {duration(now - (app.status?.started ?? now))}</Badge>{/if}
-        {#if update?.available}
-          <button type="button" onclick={() => app.showDetails(inst.id)} title="Open its releases to update">
-            <Badge tone="accent"><ArrowUpCircle class="size-3" />{update.latest} is out</Badge>
-          </button>
-        {/if}
-        {#if inst.kind === "source"}<Badge><Code class="size-3" />Built from source</Badge>{/if}
-        {#if inst.kind === "import"}<Badge>Imported</Badge>{/if}
-      </div>
-      <h1 class="mt-1 font-display text-[32px] leading-[0.95] font-bold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgb(0_0_0/0.6)] @[720px]:text-[40px]">{inst.name}</h1>
-      <p class="mt-2 text-sm text-white/85">{running ? "Playing now" : "Ready to play"} · {inst.version}</p>
-      <p class="mt-0.5 flex min-w-0 items-center gap-2 text-[12px] text-white/55">
-        {#if inst.repo}
-          <button type="button" class="flex min-w-0 items-center gap-1 truncate hover:text-white" onclick={() => void app.run(() => api.openUrl(repoPage(inst.repo)))}>
-            {inst.repo}<ExternalLink class="size-3" />
-          </button>
-        {:else}
-          <span>Imported folder</span>
-        {/if}
-      </p>
+<section class={dock ? "flex flex-col items-center px-6 pb-10 text-center" : "flex flex-wrap items-center gap-4 border-b border-line px-6 py-4"}>
+  {#if !dock}<Cover name={inst.name} {art} class="size-14 shrink-0 rounded-xl" />{/if}
+  <div class={dock ? "flex flex-col items-center" : "min-w-0 flex-1"}>
+    <div class="flex flex-wrap items-center gap-2 {dock ? 'justify-center' : ''}">
+      <h1 class="{dock ? 'text-[32px]' : 'truncate text-[18px]'} leading-none font-semibold tracking-tight">{inst.name}</h1>
+      {#if running}<Badge tone="ok"><span class="live-dot size-1.5 rounded-full bg-ok"></span>{duration(now - (app.status?.started ?? now))}</Badge>{/if}
+      {#if update?.available}
+        <button type="button" onclick={() => app.showDetails(inst.id)} title="Open its releases to update">
+          <Badge tone="accent"><ArrowUpCircle class="size-3" />{update.latest}</Badge>
+        </button>
+      {/if}
+      {#if inst.kind === "source"}<Badge><Code class="size-3" />Source</Badge>{/if}
+      {#if inst.kind === "import"}<Badge>Imported</Badge>{/if}
     </div>
+    <p class="{dock ? 'mt-2 justify-center text-[13px] text-white/75' : 'mt-1.5 text-[12px] text-muted'} flex min-w-0 items-center gap-2">
+      <span>{running ? "Playing" : "Ready"} · {inst.version}</span>
+      {#if inst.repo}
+        <button type="button" class="flex min-w-0 items-center gap-1 truncate hover:text-fg" onclick={() => void app.run(() => api.openUrl(repoPage(inst.repo)))}>
+          {inst.repo}<ExternalLink class="size-3" />
+        </button>
+      {/if}
+    </p>
+  </div>
 
-    <div class="flex w-full flex-wrap items-center gap-2 animate-[rise_600ms_var(--ease-out)_160ms_both] @[720px]:w-auto @[720px]:justify-end">
+  <div class="flex flex-wrap items-center gap-2 {dock ? 'mt-5 flex-col justify-center' : ''}">
       <div title="Which console the game thinks it runs on. Series S is lighter on the card.">
         <Segmented
           label="Console"
@@ -154,12 +137,11 @@
       </div>
 
       {#if running}
-        <Button variant="danger" size="lg" class="min-w-36 backdrop-blur-md" onclick={() => void app.stop()}><Square class="size-4" />Stop</Button>
+        <Button variant="danger" onclick={() => void app.stop()}><Square class="size-4" />Stop</Button>
       {:else}
         <Button
           variant="primary"
-          size="lg"
-          class="min-w-52 !h-12 px-8 text-[15px]"
+          class={dock ? "order-first h-12 w-72 rounded-xl text-[15px]" : "min-w-24"}
           busy={app.starting === inst.id}
           disabled={otherRunning}
           title={otherRunning ? "Another build is running" : undefined}
@@ -170,8 +152,6 @@
         {#if canPrepare}
           <Button
             variant="secondary"
-            size="lg"
-            class="border-white/12 bg-black/50 text-white backdrop-blur-md hover:bg-black/40"
             busy={preparing}
             disabled={otherRunning || running}
             onclick={() => void prepareOnly()}
@@ -182,7 +162,7 @@
       {/if}
 
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger class="press grid size-12 place-items-center rounded-full border border-white/12 bg-black/50 text-white/80 backdrop-blur-md transition-colors hover:bg-black/45 hover:text-white" aria-label="More">
+        <DropdownMenu.Trigger class="press grid size-9 place-items-center rounded-lg border border-line text-muted transition-colors hover:bg-white/5 hover:text-fg" aria-label="More">
           <MoreHorizontal class="size-4" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
@@ -220,7 +200,6 @@
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
-    </div>
   </div>
 </section>
 

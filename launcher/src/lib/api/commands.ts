@@ -32,6 +32,7 @@ import type {
   PortWatch,
   Readme,
   Session,
+  SimStatus,
   LivePlay,
   PcMeters,
   Status,
@@ -123,6 +124,7 @@ export const api = {
 
   // builds
   installed: () => invoke<Install[]>("installed"),
+  reorderInstalls: (ids: string[]) => invoke<Install[]>("reorder_installs", { ids }),
   installRelease: (file: ReleaseFile) => invoke<void>("install_release", { file }),
   buildSource: (id: string, name: string, repo: string, branch: string) => invoke<void>("build_source", { id, name, repo, branch }),
   jobsRunning: () => invoke<string[]>("jobs_running"),
@@ -194,6 +196,7 @@ export const api = {
   deleteSession: (build: string, started: number) => invoke<void>("delete_session", { build, started }),
   setSessionNote: (build: string, started: number, note: string) => invoke<boolean>("set_session_note", { build, started, note }),
   livePlay: () => invoke<LivePlay | null>("live_play"),
+  simStatus: (id: string) => invoke<SimStatus>("sim_status", { id }),
   pcMeters: () => invoke<PcMeters>("pc_meters"),
   saveUseSlot: (build: string | null, slot: string) => invoke<SavesView>("save_use_slot", { build, slot }),
   /** With `quick`, the last measured report (null if none yet) without measuring. */

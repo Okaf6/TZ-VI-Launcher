@@ -5,9 +5,12 @@
   import type { Readme } from "$lib/types";
   import Button from "$lib/components/ui/Button.svelte";
   import BuildHero from "$lib/components/library/BuildHero.svelte";
+  import PortWatchStrip from "$lib/components/library/PortWatchStrip.svelte";
   import PlayTab from "$lib/components/library/PlayTab.svelte";
   import OverviewTab from "$lib/components/library/OverviewTab.svelte";
   import SettingsTab from "$lib/components/library/SettingsTab.svelte";
+  import TzviTab from "$lib/components/library/TzviTab.svelte";
+  import { isRevive, vodkaOrLarp } from "$lib/services/builds";
   import ModsTab from "$lib/components/library/ModsTab.svelte";
   import ReadmeTab from "$lib/components/library/ReadmeTab.svelte";
   import ControlsTab from "$lib/components/library/ControlsTab.svelte";
@@ -21,19 +24,11 @@
   $effect(() => {
     if (app.buildTab) tab = app.takeBuildTab() ?? tab;
   });
-  let list = $state<HTMLElement | null>(null);
-  /** Where the underline sits: under the active tab, sliding when it changes. */
-  let bar = $state({ left: 0, width: 0 });
-  $effect(() => {
-    void tab;
-    void readme;
-    const el = list?.querySelector<HTMLElement>('[data-state="active"]');
-    if (el) bar = { left: el.offsetLeft, width: el.offsetWidth };
-  });
   let readme = $state<Readme | null>(null);
   let runtimes = $state(false);
   const inst = $derived(app.selected);
   const controls = $derived(inst ? hasControls(inst) : false);
+  const tzvi = $derived(inst ? vodkaOrLarp(inst) || isRevive(inst) : false);
 
   let loadedFor = "";
   $effect(() => {
@@ -53,7 +48,7 @@
     }).catch(() => undefined);
   });
 
-  const trigger = "relative h-11 shrink-0 px-0.5 text-[11.5px] font-bold tracking-[0.12em] whitespace-nowrap uppercase text-faint transition-colors duration-200 hover:text-fg data-[state=active]:text-fg";
+  const trigger = "h-8 shrink-0 rounded-lg border border-white/10 bg-white/6 px-3.5 text-[13px] font-medium whitespace-nowrap text-muted transition-colors duration-150 hover:bg-white/10 hover:text-fg data-[state=active]:border-transparent data-[state=active]:bg-accent data-[state=active]:text-white";
 </script>
 
 {#if !inst}
@@ -69,37 +64,43 @@
   </div>
 {:else}
   {#key inst.id}
-    <div class="h-full overflow-y-auto">
+    <div class="flex h-full flex-col overflow-hidden">
       {#if !app.status?.game_ok}
         <button type="button" class="flex w-full items-center gap-2 bg-warn/10 px-8 py-2 text-left text-[12.5px] text-warn" onclick={() => app.open("settings")}>The game folder is not picked yet. Choose it in Settings.</button>
       {/if}
-      <BuildHero {inst} />
-      <Tabs.Root bind:value={tab}>
-        <Tabs.List bind:ref={list} class="build-tabs sticky top-0 z-10 flex gap-6 overflow-x-auto border-b border-line bg-[var(--stage)] px-8">
-          {#if bar.width}
-            <span
-              aria-hidden="true"
-              class="pointer-events-none absolute -bottom-px h-0.5 bg-accent transition-[left,width] duration-300 ease-[var(--ease-out)]"
-              style:left="{bar.left}px"
-              style:width="{bar.width}px"
-            ></span>
-          {/if}
+      <Tabs.Root bind:value={tab} class="flex min-h-0 flex-1 flex-col">
+        <Tabs.List class="build-tabs sticky top-0 z-10 flex shrink-0 flex-wrap gap-1.5 overflow-visible px-4 py-2.5">
           <Tabs.Trigger value="play" class={trigger}>Play</Tabs.Trigger>
           <Tabs.Trigger value="overview" class={trigger}>Overview</Tabs.Trigger>
-          <Tabs.Trigger value="settings" class={trigger}>Settings</Tabs.Trigger>
-          <Tabs.Trigger value="setup" class={trigger}>PC Setup</Tabs.Trigger>
-          {#if runtimes}<Tabs.Trigger value="runtimes" class={trigger}>Runtimes</Tabs.Trigger>{/if}
           <Tabs.Trigger value="mods" class={trigger}>
             Mods{#if inst.mods.length}<span class="ml-1.5 rounded bg-white/8 px-1.5 text-[10px] text-muted">{inst.mods.length}</span>{/if}
           </Tabs.Trigger>
+          <Tabs.Trigger value="settings" class={trigger}>Settings</Tabs.Trigger>
+          {#if tzvi}<Tabs.Trigger value="tzvi" class={trigger}>TZ-VI Settings</Tabs.Trigger>{/if}
           {#if controls}<Tabs.Trigger value="controls" class={trigger}>Controls</Tabs.Trigger>{/if}
+          <Tabs.Trigger value="setup" class={trigger}>PC Setup</Tabs.Trigger>
+          {#if runtimes}<Tabs.Trigger value="runtimes" class={trigger}>Runtimes</Tabs.Trigger>{/if}
           {#if readme}<Tabs.Trigger value="readme" class={trigger}>Read me</Tabs.Trigger>{/if}
         </Tabs.List>
-        <div class="px-8 py-6">
-          <div class="min-w-0">
-            <Tabs.Content value="play"><PlayTab {inst} onTab={(t) => (tab = t)} /></Tabs.Content>
+        {#if tab !== "play"}<BuildHero {inst} />{/if}
+        <div class="min-h-0 flex-1 {tab === 'play' ? 'overflow-hidden' : 'overflow-y-auto px-8 py-6'}">
+          <div class="min-w-0 {tab === 'play' ? 'h-full' : ''}">
+            <Tabs.Content value="play" class="h-full">
+              <div class="flex h-full flex-col">
+                <div class="shrink-0 px-4 pt-3"><PortWatchStrip {inst} /></div>
+              <div class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px]">
+                <div class="flex items-end justify-center">
+                  <BuildHero {inst} dock />
+                </div>
+                <div class="overflow-y-auto p-4">
+                  <PlayTab {inst} onTab={(t) => (tab = t)} />
+                </div>
+              </div>
+              </div>
+            </Tabs.Content>
             <Tabs.Content value="overview"><OverviewTab {inst} /></Tabs.Content>
             <Tabs.Content value="settings"><SettingsTab {inst} /></Tabs.Content>
+            {#if tzvi}<Tabs.Content value="tzvi"><TzviTab {inst} /></Tabs.Content>{/if}
             <Tabs.Content value="setup"><SetupTab {inst} /></Tabs.Content>
             {#if runtimes}<Tabs.Content value="runtimes"><RuntimesTab {inst} /></Tabs.Content>{/if}
             <Tabs.Content value="mods"><ModsTab {inst} /></Tabs.Content>

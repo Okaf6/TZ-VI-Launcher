@@ -32,7 +32,7 @@
       aria-checked={value === option.value}
       {disabled}
       onclick={() => onChange(option.value)}
-      class="relative h-full rounded px-3 text-[11px] font-bold tracking-[0.08em] uppercase whitespace-nowrap transition-colors duration-200 disabled:opacity-50 {value === option.value ? 'text-fg' : 'text-muted hover:text-fg'}"
+      class="relative h-full rounded px-3 text-[12px] font-medium whitespace-nowrap transition-colors duration-200 disabled:opacity-50 {value === option.value ? 'text-fg' : 'text-muted hover:text-fg'}"
     >
       {option.label}
     </button>

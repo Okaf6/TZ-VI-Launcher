@@ -127,7 +127,7 @@
       {/if}
       <div class="panel overflow-clip p-0!">
       <table class="w-full border-separate border-spacing-0 text-[13px]">
-        <thead class="sticky top-0 z-10 bg-[#16161b] text-left eyebrow shadow-[0_1px_0_var(--border)]">
+        <thead class="sticky top-0 z-10 bg-bg text-left eyebrow shadow-[0_1px_0_var(--border)]">
           <tr>
             <th class="border-b border-line py-2.5 pr-3 pl-4 font-semibold">#</th>
             <th class="border-b border-line py-2.5 pr-3 font-semibold">Build</th>
@@ -144,20 +144,20 @@
             {@const why = blockOf(portwatch.data, e)}
             {@const inst = app.installFor(e.key, e.repo)}
             <tr class="rise group cursor-pointer {why?.tone === 'bad' ? 'opacity-55' : inst ? 'bg-accent/[0.045]' : ''}" style="--i: {n}" onclick={() => (app.detail = e.key)}>
-              <td class="num border-b border-line py-2.5 pr-3 pl-4 text-[18px] transition-colors duration-200 group-hover:bg-white/4 {n === 0 ? 'text-accent-strong' : n < 3 ? 'text-fg' : 'text-faint'}">{n + 1}</td>
-              <td class="border-b border-line py-2.5 pr-3 transition-colors duration-200 group-hover:bg-white/4">
+              <td class="border-b border-line py-2 pr-3 pl-4 text-[12px] tabular text-faint transition-colors duration-200 group-hover:bg-white/4">{n + 1}</td>
+              <td class="border-b border-line py-2 pr-3 transition-colors duration-200 group-hover:bg-white/4">
                 <div class="flex items-center gap-3">
-                  <Cover name={e.name} art={imageKey(e.repo, e.effort)} class="size-9 shrink-0 rounded-lg ring-1 ring-white/10 transition-transform duration-300 group-hover:scale-105" />
+                  <Cover name={e.name} art={imageKey(e.repo, e.effort)} class="size-8 shrink-0 rounded-md" />
                   <div class="min-w-0">
-                    <p class="truncate font-display text-[17px] leading-tight font-bold tracking-wide uppercase">{e.name}</p>
-                    <p class="truncate text-xs text-faint">{e.repo ?? "no public source"}</p>
+                    <p class="truncate text-[13px] font-medium">{e.name}</p>
+                    <p class="truncate text-[11px] text-faint">{e.repo ?? "no public source"}</p>
                   </div>
                 </div>
               </td>
-              <td class="border-b border-line py-2.5 pr-3 text-right transition-colors duration-200 group-hover:bg-white/4">
+              <td class="border-b border-line py-2 pr-3 text-right transition-colors duration-200 group-hover:bg-white/4">
                 {#if scoreOf(m) !== null}
                   {@const sc = scoreOf(m) ?? 0}
-                  <span class="num inline-block min-w-11 rounded px-1.5 py-0.5 text-center text-[16px] {sc >= 75 ? 'bg-ok/12 text-ok' : sc >= 50 ? 'bg-warn/12 text-warn' : 'bg-bad/12 text-bad'}">{num(sc)}</span>
+                  <span class="tabular text-[13px] font-medium {sc >= 75 ? 'text-ok' : sc >= 50 ? 'text-warn' : 'text-bad'}">{num(sc)}</span>
                 {:else}<span class="text-faint">—</span>{/if}
               </td>
               <td class="border-b border-line py-2.5 pr-3 transition-colors duration-200 group-hover:bg-white/4">

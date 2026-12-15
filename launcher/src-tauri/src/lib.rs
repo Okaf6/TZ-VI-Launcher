@@ -20,11 +20,13 @@ mod overlay;
 mod play;
 mod profiles;
 mod fps;
+mod revive_cfg;
 mod runtimes;
 mod saves;
 mod setup;
 mod shaders;
 mod sessions;
+mod simpatch;
 mod system;
 mod update;
 mod updates;
@@ -107,6 +109,7 @@ pub fn run() {
             net::portwatch_data,
             net::github_info,
             install::installed,
+            install::reorder_installs,
             install::install_release,
             install::build_source,
             install::toolchain,
@@ -168,6 +171,7 @@ pub fn run() {
             sessions::delete_session,
             sessions::set_session_note,
             play::live_play,
+            simpatch::sim_status,
             overlay::pc_meters,
             disk::disk_usage,
             disk::disk_clean,

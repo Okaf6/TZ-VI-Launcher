@@ -9,6 +9,20 @@ export function shaderHeapMb(vramGb: number | null | undefined): 1024 | 2048 {
 }
 
 /** larp-family builds: their program is larp*.exe. They take mods and the NVIDIA `nv-profile` fix. */
+/** revive.exe. It keeps the game path in its own settings file. */
+export function isRevive(i: Install): boolean {
+  const name = i.exe.split(/[/\\]/).pop()?.toLowerCase() ?? "";
+  const stem = name.endsWith(".exe") ? name.slice(0, -4) : name;
+  return stem === "revive" || stem === "victoryx";
+}
+
+/** vodka.exe and larp*.exe. The simulation patch is only for those. */
+export function vodkaOrLarp(i: Install): boolean {
+  const name = i.exe.split(/[/\\]/).pop()?.toLowerCase() ?? "";
+  const stem = name.endsWith(".exe") ? name.slice(0, -4) : name;
+  return stem === "vodka" || stem.startsWith("larp");
+}
+
 export function isLarp(i: Install): boolean {
   const name = i.exe.split("\\").pop()?.toLowerCase() ?? "";
   return name.startsWith("larp");

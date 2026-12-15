@@ -5,6 +5,7 @@
   import { system } from "$lib/stores/system.svelte";
   import TitleBar from "$lib/components/layout/TitleBar.svelte";
   import Sidebar from "$lib/components/layout/Sidebar.svelte";
+  import Scene from "$lib/components/layout/Scene.svelte";
   import Toaster from "$lib/components/ui/Toaster.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import BuildPage from "./pages/BuildPage.svelte";
@@ -71,6 +72,7 @@
       <div class="app-body flex min-h-0 flex-1">
         <Sidebar />
         <main class="stage min-w-0 flex-1">
+          <Scene />
           {#key app.route === "build" ? `build-${app.selected?.id}` : app.route}
             <div class="h-full animate-page-in">
             {#if app.route === "library" || app.route === "build"}<BuildPage />

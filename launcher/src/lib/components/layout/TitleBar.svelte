@@ -46,7 +46,7 @@
     {#if app.ready}
       <!-- What the launcher is doing, then a few figures. -->
       <span
-        class="inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[10.5px] font-bold tracking-[0.12em] uppercase {live ? 'border-ok/35 bg-ok/10 text-ok' : working ? 'border-accent/40 bg-accent-soft text-accent-strong' : 'border-line bg-white/3 text-muted'}"
+        class="inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium {live ? 'border-ok/30 bg-ok/10 text-ok' : working ? 'border-line bg-white/4 text-fg' : 'border-transparent text-faint'}"
       >
         <span class="size-1.5 rounded-full {live ? 'live-dot bg-ok' : working ? 'animate-pulse bg-accent' : 'bg-faint'}"></span>
         {live ? `Playing ${playing ?? ""}` : working ? `Working · ${working}` : "Idle"}
@@ -60,7 +60,7 @@
     <!-- The search, in the middle of the bar. -->
     <button
       type="button"
-      class="title-search absolute top-1/2 left-1/2 flex h-7 w-[min(460px,34vw)] -translate-x-1/2 -translate-y-1/2 items-center gap-2.5 rounded-lg border border-line bg-white/4 pr-1.5 pl-3 text-[12.5px] text-faint transition-colors duration-150 hover:border-line-strong hover:bg-white/6 hover:text-muted"
+      class="title-search absolute top-1/2 left-1/2 flex h-7 w-[min(420px,32vw)] -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-lg border border-line bg-white/3 pr-1.5 pl-2.5 text-[12.5px] text-faint transition-colors duration-150 hover:border-line-strong hover:text-muted"
       title="Jump to a page, build, save or setting"
       onclick={() => (app.searchOpen = true)}
     >

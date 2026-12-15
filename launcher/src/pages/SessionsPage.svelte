@@ -127,15 +127,15 @@
           ] as t, k (t.l)}
             <div class="rise px-5 py-4" style="--i: {k}">
               <p class="eyebrow">{t.l}</p>
-              <p class="num mt-1.5 text-[32px] leading-none" style:color={t.c}>{t.n}</p>
+              <p class="mt-1 text-[18px] leading-none font-semibold tabular" style:color={t.c}>{t.n}</p>
             </div>
           {/each}
         </div>
         <p class="border-b border-line px-5 py-2 text-[11px] text-faint">Click a session for its frame rate over time, how it ended and the errors its log had.</p>
         <div class="min-h-0 flex-1 overflow-y-auto bg-black/25 px-3 pb-3">
           {#each days as day (day.key)}
-            <div class="sticky top-0 z-20 -mx-3 flex items-baseline gap-3 bg-[#0d0d11]/92 px-6 pt-4 pb-2 backdrop-blur-md">
-              <h3 class="text-[11px] font-bold tracking-[0.14em] text-muted uppercase">{day.label}</h3>
+            <div class="sticky top-0 z-20 -mx-3 flex items-baseline gap-3 bg-bg px-6 pt-4 pb-2">
+              <h3 class="text-[13px] font-medium">{day.label}</h3>
               <span class="text-[11px] text-faint">{day.list.length} {day.list.length === 1 ? "session" : "sessions"} · {duration(day.played)}</span>
             </div>
             <div class="overflow-hidden rounded-lg border border-line bg-card divide-y divide-line">
