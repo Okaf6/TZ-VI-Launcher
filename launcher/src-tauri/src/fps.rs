@@ -5,8 +5,10 @@
 //!   "15.4 fps, 64.9 ms/frame (…), 4773 draws/frame" (larp, LarpCity, Darner, NVIctory,
 //!   longroad, victory-rx580, victory-bogdy and their forks) or "15.4 fps | 64.9ms (…) |
 //!   focused=true | draws=4773" (ReVIctory's line). Most also log frame-time percentiles
-//!   ("times between presents over 80 frames: … 95th percentile 72.4, 99th 74.9" or
-//!   "frame pacing: … p95=72.4ms p99=74.9ms"), which give real 1 % and 5 % lows.
+//!   ("times between presents over 80 frames: … median 64.4, 95th percentile 72.4, 99th 74.9"
+//!   or "frame pacing: … p50=… p95=72.4ms p99=74.9ms"). The median and the lows come from
+//!   those frame times, weighted by how many frames that report covered. The average is
+//!   the frames those reports actually presented, divided by the time they took.
 //! - **Its window title**, read once a second while it runs: every family puts the rate
 //!   there ("LarpCity v1.3.0 15 fps 64.9 ms/frame 4773 draws/frame", "NVIctory 30 fps …"),
 //!   including the forks that log no rate (VIctory-xmem). It also says whether the game was
@@ -35,8 +37,18 @@ pub struct Sample {
     /// The game was in front (false for "focused=false", or a title read with another window
     /// in front or the game minimized).
     pub focused: bool,
-    /// The 95th and 99th percentile frame times (ms) of this report, where the build logs them.
-    pub tail: Option<(f64, f64)>,
+    /// Frame-time percentiles for this report, where the build logs them.
+    pub tail: Option<Tail>,
+}
+
+/// One report's frame times. `frames` is how many presents that report covered, so a long
+/// stretch counts for more than a short one. Times are milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tail {
+    pub frames: f64,
+    pub median_ms: Option<f64>,
+    pub p95: f64,
+    pub p99: f64,
 }
 
 /// Fewer draws a frame than this is a loading screen, a menu or a movie, not the city. LarpCity
@@ -125,20 +137,20 @@ pub fn sample_of(line: &str) -> Option<Sample> {
     Some(Sample { at: stamp(line), fps, draws, focused, tail: None })
 }
 
-/// The 95th and 99th percentile frame times (ms) on a frame-time line: "times between presents
-/// over 80 frames: … 95th percentile 72.4, 99th 74.9" (larp, Darner) or "frame pacing: n=…
-/// p95=72.4ms p99=74.9ms" (ReVIctory).
-pub fn tail_of(line: &str) -> Option<(f64, f64)> {
+/// Frame-time percentiles on a line: "times between presents over 80 frames: … median 64.4,
+/// 95th percentile 72.4, 99th 74.9" (larp, Darner) or "frame pacing: n=… p50=… p95=72.4ms
+/// p99=74.9ms" (ReVIctory).
+pub fn tail_of(line: &str) -> Option<Tail> {
     let l = line.to_ascii_lowercase();
-    let (p95, p99) = if let Some(at) = l.find("times between presents over ") {
+    let (frames, median_ms, p95, p99) = if let Some(at) = l.find("times between presents over ") {
         let rest = &l[at..];
-        (number_after(rest, "95th percentile")?, number_after(rest, "99th")?)
+        (number_after(rest, "over ").unwrap_or(0.0), number_after(rest, "median"), number_after(rest, "95th percentile")?, number_after(rest, "99th")?)
     } else if l.contains("frame pacing") && l.contains("p99=") {
-        (number_after(&l, "p95=")?, number_after(&l, "p99=")?)
+        (number_after(&l, "n=").unwrap_or(0.0), number_after(&l, "p50="), number_after(&l, "p95=")?, number_after(&l, "p99=")?)
     } else {
         return None;
     };
-    (p95 > 0.0 && p99 > 0.0).then_some((p95, p99))
+    (p95 > 0.0 && p99 > 0.0).then_some(Tail { frames: frames.max(0.0), median_ms: median_ms.filter(|v| *v > 0.0), p95, p99 })
 }
 
 /// Every report in a log's text, each with the percentiles logged with it. A build logs them
@@ -146,7 +158,7 @@ pub fn tail_of(line: &str) -> Option<(f64, f64)> {
 /// without a time take the percentiles logged just before them.
 pub fn samples_in(text: &str) -> Vec<Sample> {
     let mut samples: Vec<Sample> = Vec::new();
-    let mut tails: Vec<(Option<f64>, (f64, f64), usize)> = Vec::new();
+    let mut tails: Vec<(Option<f64>, Tail, usize)> = Vec::new();
     for raw in text.lines() {
         let line = crate::sessions::plain_log(raw);
         if let Some(t) = tail_of(&line) {
@@ -195,32 +207,67 @@ pub fn playing(samples: &[Sample]) -> Vec<Sample> {
     if world.is_empty() { front } else { world }
 }
 
-/// Average, median and lows of samples taken while playing. The lows are the rates at the 99th
-/// and 95th percentile frame times where the build logs those for most reports (a few seconds'
-/// average hides the stutter the lows are for), else the slowest of the samples.
+/// A frame time averaged across reports, each weighted by how many frames it covered.
+fn weighted_ms(samples: &[Sample], pick: impl Fn(&Tail) -> Option<f64>) -> Option<f64> {
+    let mut weight = 0.0;
+    let mut sum = 0.0;
+    for s in samples {
+        let Some(tail) = s.tail else { continue };
+        let Some(ms) = pick(&tail) else { continue };
+        let n = if tail.frames > 0.0 { tail.frames } else { 1.0 };
+        weight += n;
+        sum += ms * n;
+    }
+    (weight > 0.0).then_some(sum / weight)
+}
+
+/// Frames presented divided by the time those reports took. A report of `n` frames at `fps`
+/// took `n / fps` seconds, so a long stretch is not one vote against a short one.
+fn throughput(samples: &[Sample]) -> Option<f64> {
+    let mut frames = 0.0;
+    let mut seconds = 0.0;
+    let mut covered = 0usize;
+    for s in samples {
+        let Some(tail) = s.tail else { continue };
+        if tail.frames > 0.0 && s.fps > 0.0 {
+            frames += tail.frames;
+            seconds += tail.frames / s.fps;
+            covered += 1;
+        }
+    }
+    (covered * 2 >= samples.len() && seconds > 0.0).then_some(frames / seconds)
+}
+
+/// Average, median and lows of samples taken while playing. Where the build logs frame times
+/// for most reports, the median is the rate of the median frame and the lows are the rates at
+/// the 99th and 95th percentile frame times, each weighted by the frames in that report. A
+/// few seconds' average on its own hides the stutter those lows are for. Without those lines
+/// the figures fall back to the reports' own rates.
 pub fn stats(samples: &[Sample], from: &str) -> FpsStats {
     if samples.is_empty() {
         return FpsStats::default();
     }
     let mut sorted: Vec<f64> = samples.iter().map(|s| s.fps).collect();
     sorted.sort_by(|a, b| a.total_cmp(b));
-    let tails: Vec<(f64, f64)> = samples.iter().filter_map(|s| s.tail).collect();
-    let (low1, low5) = if tails.len() * 2 >= samples.len() {
-        let mean = |f: fn(&(f64, f64)) -> f64| tails.iter().map(f).sum::<f64>() / tails.len() as f64;
-        (Some(round(1000.0 / mean(|t| t.1))), Some(round(1000.0 / mean(|t| t.0))))
+    let tails = samples.iter().filter(|s| s.tail.is_some()).count();
+    let logged = tails * 2 >= samples.len();
+    let rate = |ms: Option<f64>| ms.filter(|v| *v > 0.0).map(|v| round(1000.0 / v));
+    let (low1, low5) = if logged {
+        (rate(weighted_ms(samples, |t| Some(t.p99))), rate(weighted_ms(samples, |t| Some(t.p95))))
     } else {
         (percentile(&sorted, 0.01).map(round), percentile(&sorted, 0.05).map(round))
     };
+    let median = if logged { rate(weighted_ms(samples, |t| t.median_ms)) } else { None };
     let draws: Vec<f64> = samples.iter().filter_map(|s| s.draws).collect();
     FpsStats {
         min: sorted.first().copied().map(round),
         under30: Some(round_to(sorted.iter().filter(|f| **f < 30.0).count() as f64 / sorted.len() as f64, 3)),
         draws: (!draws.is_empty()).then(|| (draws.iter().sum::<f64>() / draws.len() as f64).round()),
-        p99_ms: (!tails.is_empty()).then(|| round(tails.iter().map(|t| t.1).sum::<f64>() / tails.len() as f64)),
+        p99_ms: logged.then(|| weighted_ms(samples, |t| Some(t.p99)).map(round)).flatten(),
         timeline: timeline(samples, 240),
         samples: samples.len(),
-        avg: Some(round(sorted.iter().sum::<f64>() / sorted.len() as f64)),
-        median: percentile(&sorted, 0.5).map(round),
+        avg: Some(round(throughput(samples).unwrap_or_else(|| sorted.iter().sum::<f64>() / sorted.len() as f64))),
+        median: median.or_else(|| percentile(&sorted, 0.5).map(round)),
         low1,
         low5,
         max: sorted.last().copied().map(round),
@@ -329,8 +376,11 @@ impl Watch {
             crate::background_thread();
             let root = root.to_string_lossy().to_lowercase();
             let mut ours: HashMap<u32, bool> = HashMap::new();
+            // The game window, once found. Reading its title is one call; walking every window
+            // on the desktop every second is what costs time while the game is running.
+            let mut held: Option<isize> = None;
             while !s.load(Ordering::Relaxed) {
-                if let Some((title, focused)) = game_title(&root, &mut ours) {
+                if let Some((title, focused)) = game_title(&root, &mut ours, &mut held) {
                     if let Some((fps, draws)) = frame_on_line(&title) {
                         let at = now();
                         out.lock().unwrap_or_else(|e| e.into_inner()).push(Sample { at: Some(at), fps, draws, focused, tail: None });
@@ -357,10 +407,40 @@ impl Watch {
 }
 
 #[cfg(windows)]
-fn game_title(root: &str, ours: &mut HashMap<u32, bool>) -> Option<(String, bool)> {
+fn game_title(root: &str, ours: &mut HashMap<u32, bool>, held: &mut Option<isize>) -> Option<(String, bool)> {
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible};
+
+    fn title_of(hwnd: HWND) -> Option<String> {
+        let mut buf = vec![0u16; 512];
+        // SAFETY: a buffer of 512 u16s.
+        let n = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+        (n > 0).then(|| String::from_utf16_lossy(&buf[..n as usize]))
+    }
+    fn focused_of(hwnd: HWND) -> bool {
+        // SAFETY: window handles.
+        hwnd == unsafe { GetForegroundWindow() } && unsafe { IsIconic(hwnd) } == 0
+    }
+    // The window from last time, if it is still the game. This is the path taken for the
+    // whole session after the first find.
+    if let Some(raw) = *held {
+        let hwnd = raw as HWND;
+        // SAFETY: a handle we stored from EnumWindows. IsWindow is safe on a stale one.
+        if unsafe { IsWindow(hwnd) } != 0 {
+            let mut pid = 0u32;
+            unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+            let mine = pid != 0 && *ours.entry(pid).or_insert_with(|| image_under(pid, root));
+            if mine {
+                if let Some(title) = title_of(hwnd) {
+                    if frame_on_line(&title).is_some() {
+                        return Some((title, focused_of(hwnd)));
+                    }
+                }
+            }
+        }
+        *held = None;
+    }
 
     unsafe extern "system" fn each(hwnd: HWND, list: LPARAM) -> i32 {
         // SAFETY: `list` is the Vec passed below, alive for the call.
@@ -373,8 +453,6 @@ fn game_title(root: &str, ours: &mut HashMap<u32, bool>) -> Option<(String, bool
     let mut windows: Vec<HWND> = Vec::new();
     // SAFETY: the callback only pushes into `windows`.
     unsafe { EnumWindows(Some(each), &mut windows as *mut Vec<HWND> as LPARAM) };
-    // SAFETY: plain query.
-    let front = unsafe { GetForegroundWindow() };
     for hwnd in windows {
         let mut pid = 0u32;
         // SAFETY: a window handle from EnumWindows and a u32 to fill.
@@ -396,19 +474,12 @@ fn game_title(root: &str, ours: &mut HashMap<u32, bool>) -> Option<(String, bool
         if !mine {
             continue;
         }
-        let mut buf = vec![0u16; 512];
-        // SAFETY: a buffer of 512 u16s.
-        let n = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
-        if n <= 0 {
-            continue;
-        }
-        let title = String::from_utf16_lossy(&buf[..n as usize]);
+        let Some(title) = title_of(hwnd) else { continue };
         if frame_on_line(&title).is_none() {
             continue;
         }
-        // SAFETY: a window handle.
-        let focused = hwnd == front && unsafe { IsIconic(hwnd) } == 0;
-        return Some((title, focused));
+        *held = Some(hwnd as isize);
+        return Some((title, focused_of(hwnd)));
     }
     None
 }
@@ -576,7 +647,7 @@ fn image_under(pid: u32, root: &str) -> bool {
 }
 
 #[cfg(not(windows))]
-fn game_title(_: &str, _: &mut HashMap<u32, bool>) -> Option<(String, bool)> {
+fn game_title(_: &str, _: &mut HashMap<u32, bool>, _: &mut Option<isize>) -> Option<(String, bool)> {
     None
 }
 
@@ -655,22 +726,28 @@ mod tests {
     #[test]
     fn percentiles_pair_with_their_report() {
         let larp = "\
-2026-12-09T02:16:45.022127Z  INFO larp_gpu::host: times between presents over 111 frames: shortest 12.7 ms, median 67.4, 95th percentile 72.8, 99th 105.3, longest 203.9
+2026-12-09T02:16:45.022127Z  INFO larp_gpu::host: times between presents over 111 frames: shortest 12.7 ms, median 67.4, 95th percentile 72.8, 99th 105.3, longest 203.9; change from one to the next: median 0.9 ms, 95th percentile 7.3, largest 200.0
 2026-12-09T02:16:45.022349Z  INFO larp_gpu::host: 21.4 fps, 46.8 ms/frame (3.4 ms preparing), 4720 draws/frame
 2026-12-09T02:16:50.212300Z  INFO larp_gpu::host: times between presents over 80 frames: shortest 58.4 ms, median 64.4, 95th percentile 72.4, 99th 74.9, longest 75.0
 2026-12-09T02:16:50.212497Z  INFO larp_gpu::host: 15.4 fps, 64.9 ms/frame (4.2 ms preparing), 4773 draws/frame";
         let s = samples_in(larp);
-        assert_eq!(s.iter().map(|s| s.tail).collect::<Vec<_>>(), vec![Some((72.8, 105.3)), Some((72.4, 74.9))]);
+        assert_eq!(s[0].tail.map(|t| (t.frames, t.median_ms, t.p95, t.p99)), Some((111.0, Some(67.4), 72.8, 105.3)));
+        assert_eq!(s[1].tail.map(|t| (t.frames, t.median_ms, t.p95, t.p99)), Some((80.0, Some(64.4), 72.4, 74.9)));
         let rev = "\
 2026-12-09T02:16:45Z  INFO p: 22.1 fps | 45.2ms (prep 3.1ms) | focused=true | draws=3810
 2026-12-09T02:16:45Z  INFO p: frame pacing: n=110 p50=44.0ms p95=60.0ms p99=90.0ms max=120.0ms 1%low=11.1fps
 2026-12-09T02:16:50Z  INFO p: 25.0 fps | 40.0ms (prep 3.1ms) | focused=true | draws=3900
 2026-12-09T02:16:50Z  INFO p: frame pacing: n=125 p50=40.0ms p95=50.0ms p99=80.0ms max=99.0ms 1%low=12.5fps";
         let s = samples_in(rev);
-        assert_eq!(s.iter().map(|s| s.tail).collect::<Vec<_>>(), vec![Some((60.0, 90.0)), Some((50.0, 80.0))]);
+        assert_eq!(s[0].tail.map(|t| (t.frames, t.median_ms, t.p95, t.p99)), Some((110.0, Some(44.0), 60.0, 90.0)));
+        assert_eq!(s[1].tail.map(|t| (t.frames, t.median_ms, t.p95, t.p99)), Some((125.0, Some(40.0), 50.0, 80.0)));
         let st = stats(&s, "log");
+        // Throughput, the median frame, and the 99th-percentile frame, each weighted by the
+        // frames in that report. Equal votes would leave the median next to the average.
         assert_eq!(st.avg, Some(23.6));
+        assert_eq!(st.median, Some(23.9));
         assert_eq!(st.low1, Some(11.8));
+        assert_eq!(st.low5, Some(18.3));
     }
 
     #[test]

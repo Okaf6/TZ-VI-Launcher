@@ -5,7 +5,7 @@
   import { app } from "$lib/stores/app.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
   import { system } from "$lib/stores/system.svelte";
-  import { fpsOf, modeOf, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
+  import { fpsOf, modeOf, onTheRace, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
   import { ago, grouped, num } from "$lib/services/format";
   import type { Install } from "$lib/types";
   import Segmented from "$lib/components/ui/Segmented.svelte";
@@ -22,7 +22,7 @@
   const entry = $derived(portwatch.forInstall(inst.id, inst.repo));
   const m = $derived(modeOf(entry?.pw ?? null, portwatch.rt));
   const score = $derived(scoreOf(m));
-  const ranked = $derived(portwatch.list.filter((e) => scoreOf(modeOf(e.pw, portwatch.rt)) !== null));
+  const ranked = $derived(portwatch.list.filter((e) => onTheRace(e.pw) && scoreOf(modeOf(e.pw, portwatch.rt)) !== null));
   const rank = $derived(entry ? ranked.findIndex((e) => e.key === entry.key) + 1 : 0);
   const fps = $derived(fpsOf(m));
   const works = $derived(m?.worksShare ?? null);

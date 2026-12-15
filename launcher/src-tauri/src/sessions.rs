@@ -13,7 +13,7 @@ pub struct FpsStats {
     pub samples: usize,
     pub avg: Option<f64>,
     pub median: Option<f64>,
-    /// The 1 % and 5 % lows: the frame rate the slowest 1 % / 5 % of samples were at or below.
+    /// The 1 % and 5 % lows: the rate at the 99th and 95th percentile frame time.
     pub low1: Option<f64>,
     pub low5: Option<f64>,
     pub max: Option<f64>,
@@ -104,7 +104,7 @@ pub fn capture(id: &str, no_mods: bool) -> Setup {
     }
 }
 
-const FPS_FROM: u8 = 3;
+const FPS_FROM: u8 = 4;
 
 fn path() -> std::path::PathBuf {
     crate::root().join("sessions.json")
@@ -119,36 +119,29 @@ pub fn all() -> Vec<Session> {
     list
 }
 
-/// Sessions read the old way: the newest of each build is read again from its log if that
-/// log is still the one it wrote; the others lose their numbers (each start overwrites the
-/// log), rather than keep a wrong 60.
+/// Sessions saved before the frame-time figures. Each one is read again from the log that
+/// session wrote, when that file is still there. A session whose log is gone keeps the
+/// numbers it has.
 fn reread(list: &mut [Session]) {
-    let mut seen = std::collections::HashSet::new();
     for s in list.iter_mut() {
-        let newest = seen.insert(s.build.clone());
         if s.fps_from >= FPS_FROM {
             continue;
         }
-        s.fps = FpsStats::default();
         s.fps_from = FPS_FROM;
-        if !newest || !crate::install::valid_id(&s.build) {
+        if !crate::install::valid_id(&s.build) {
             continue;
         }
-        let logs = crate::install::build_dir(&s.build).join("app").join("logs");
-        for name in ["play.log", "launcher.log"] {
-            let log = logs.join(name);
-            let written = |p: &Path| {
-                std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs())
-            };
-            // Written during this session: started at its start, last written by its end.
-            let fits = |p: &Path| written(p).is_some_and(|t| t + 5 >= s.started && t <= s.ended + 120);
-            if fits(&log) || fits(&detail_log(&log)) {
-                let app_dir = crate::install::build_dir(&s.build).join("app");
-                let exe = crate::install::load(&s.build).map(|i| i.exe).unwrap_or_default();
-                let logs = crate::fps::session_logs(&app_dir, &[&log], &exe, &s.build, s.started, s.ended);
-                s.fps = crate::fps::session_stats(&logs, s.started, s.ended, &[]);
-                break;
-            }
+        let app_dir = crate::install::build_dir(&s.build).join("app");
+        let captured = [app_dir.join("logs").join("play.log"), app_dir.join("logs").join("launcher.log")];
+        let refs: Vec<&Path> = captured.iter().map(|p| p.as_path()).collect();
+        let exe = crate::install::load(&s.build).map(|i| i.exe).unwrap_or_default();
+        let logs = crate::fps::session_logs(&app_dir, &refs, &exe, &s.build, s.started, s.ended);
+        if logs.is_empty() {
+            continue;
+        }
+        let next = crate::fps::session_stats(&logs, s.started, s.ended, &[]);
+        if next.samples > 0 {
+            s.fps = next;
         }
     }
 }

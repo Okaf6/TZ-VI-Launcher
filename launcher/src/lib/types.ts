@@ -375,7 +375,9 @@ export interface PwMode {
   score?: number;
   fps?: number;
   gta?: Gta;
-  lab?: { score?: number; reached?: string };
+  lab?: { score?: number; reached?: string; playable?: boolean };
+  /** How many more reports a score part still needs. 0 means that part is measured. */
+  need?: { perf?: number; render?: number; memory?: number; cards?: number };
   testers?: number;
   reports?: number;
   fpsRange?: [number, number];

@@ -2,7 +2,7 @@
   // A save the player kept: their own picture, or a chapter card drawn from where the save is
   // in the story. Rename, export as a zip, set a picture, open, remove, use.
   import { DropdownMenu } from "bits-ui";
-  import { FolderOpen, Trash2, Pencil, FileArchive, ImagePlus, ImageOff, MoreHorizontal, Save, Check, X } from "@lucide/svelte";
+  import { FolderOpen, Trash2, Pencil, FileArchive, ImagePlus, ImageOff, MoreHorizontal, Save, Check, X, Copy } from "@lucide/svelte";
   import { place } from "$lib/services/story";
   import type { SaveInfo } from "$lib/types";
   import Button from "$lib/components/ui/Button.svelte";
@@ -21,8 +21,11 @@
     onRename: (name: string) => Promise<boolean>;
     onExport: () => void;
     onPicture: (clear: boolean) => void;
+    /** Other installed builds this save can be copied onto. Hidden when the list is empty. */
+    copyTo?: { id: string; name: string }[];
+    onCopy?: (id: string) => void;
   }
-  let { save, meta, latest, tags, disabled = false, index = 0, onUse, onOpen, onRemove, onRename, onExport, onPicture }: Props = $props();
+  let { save, meta, latest, tags, disabled = false, index = 0, onUse, onOpen, onRemove, onRename, onExport, onPicture, copyTo = [], onCopy }: Props = $props();
 
   const at = $derived(latest ? place(latest) : null);
   let renaming = $state(false);
@@ -52,9 +55,9 @@
         {#if at}
           <div class="absolute inset-x-4 bottom-3">
             <div class="flex items-center justify-between text-[10px] font-bold tracking-[0.1em] text-white/60 uppercase">
-              <span>Mission {at.index} of {at.total}</span><span>{at.pct}%</span>
+              <span>Mission {at.index} of {at.total}</span>{#if at.pct != null}<span>{at.pct}%</span>{/if}
             </div>
-            <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/12"><div class="h-full rounded-full bg-white/80" style="width: {at.pct}%"></div></div>
+            {#if at.pct != null}<div class="mt-1 h-1 overflow-hidden rounded-full bg-white/12"><div class="h-full rounded-full bg-white/80" style:width="{at.pct}%"></div></div>{/if}
           </div>
         {/if}
       </div>
@@ -73,6 +76,13 @@
             <DropdownMenu.Item class={item} onSelect={() => onPicture(true)}><ImageOff class="size-4 text-muted" />Remove the picture</DropdownMenu.Item>
           {/if}
           <DropdownMenu.Item class={item} onSelect={onOpen}><FolderOpen class="size-4 text-muted" />Open its folder</DropdownMenu.Item>
+          {#if copyTo.length && onCopy}
+            <DropdownMenu.Separator class="my-1 h-px bg-line" />
+            <DropdownMenu.Item class="{item} pointer-events-none text-faint" disabled><Copy class="size-4" />Copy onto</DropdownMenu.Item>
+            {#each copyTo as b (b.id)}
+              <DropdownMenu.Item class="{item} pl-9" disabled={disabled} onSelect={() => onCopy(b.id)}>{b.name}</DropdownMenu.Item>
+            {/each}
+          {/if}
           <DropdownMenu.Separator class="my-1 h-px bg-line" />
           <DropdownMenu.Item class="{item} text-bad" onSelect={onRemove}><Trash2 class="size-4" />Remove…</DropdownMenu.Item>
         </DropdownMenu.Content>

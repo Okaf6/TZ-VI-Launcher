@@ -34,9 +34,18 @@
   const summary = $derived.by(() => {
     const list = shown;
     const withFps = list.filter((s) => s.fps.avg !== null);
+    // A long run counts for more than a short one. Each session's own figures stay as recorded.
     const mean = (f: (s: Session) => number | null) => {
-      const v = withFps.map(f).filter((x): x is number => x !== null);
-      return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+      let weight = 0;
+      let sum = 0;
+      for (const s of withFps) {
+        const v = f(s);
+        if (v === null) continue;
+        const w = Math.max(1, s.ended - s.started);
+        weight += w;
+        sum += v * w;
+      }
+      return weight ? sum / weight : null;
     };
     return {
       count: list.length,

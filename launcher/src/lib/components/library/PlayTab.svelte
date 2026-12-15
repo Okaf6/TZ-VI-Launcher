@@ -9,7 +9,7 @@
   import { changes } from "$lib/stores/changes.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
   import { system } from "$lib/stores/system.svelte";
-  import { blockOf, modeOf, reported, scoreOf } from "$lib/services/portwatch";
+  import { blockOf, modeOf, onTheRace, reported, scoreOf } from "$lib/services/portwatch";
   import { ago, nowSeconds, duration, num, dateTimeOfEpoch } from "$lib/services/format";
   import type { Install, LivePlay, SavesView, Session } from "$lib/types";
   import { CHAPTERS, chapterFill, currentStory, type StoryPlace } from "$lib/services/story";
@@ -56,7 +56,7 @@
     if (!v) return null;
     const ranked = portwatch.list
       .filter((e) => {
-        if (!e.pw || blockOf(portwatch.data, e)) return false;
+        if (!onTheRace(e.pw) || blockOf(portwatch.data, e)) return false;
         const m = modeOf(e.pw, "best");
         return reported(m?.byVendor, v) && reported(m?.byOs, "windows");
       })

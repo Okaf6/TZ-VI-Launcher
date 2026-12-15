@@ -1,6 +1,6 @@
 // Reading PortWatch's data: the list of builds, their numbers for a ray-tracing mode, and
 // whether one can be offered at all.
-import type { Asset, Effort, Entry, PortWatch, PwBuild, PwMode } from "$lib/types";
+import type { Asset, Effort, Entry, Gta, PortWatch, PwBuild, PwMode } from "$lib/types";
 
 export type RtMode = "best" | "off" | "on";
 
@@ -35,6 +35,48 @@ export function modeOf(b: PwBuild | null, rt: RtMode): PwMode | null {
 
 export function scoreOf(m: PwMode | null): number | null {
   return m?.lab?.score ?? m?.score ?? null;
+}
+
+/** Testers PortWatch counts for one ray-tracing mode. The headline mode is the build's own `rt`. */
+function modeTesters(b: PwBuild, mode: "on" | "off"): number {
+  const m = b.modes?.[mode];
+  return (b.rt === mode ? (m?.testers ?? b.testers) : m?.testers) || 0;
+}
+
+/** That mode in full. The headline mode's numbers also sit on the build itself. */
+function modeBody(b: PwBuild, mode: "on" | "off"): PwMode | null {
+  const m = b.modes?.[mode];
+  if (m?.lab) return m;
+  if (b.rt === mode && b.lab) return b;
+  return m ?? null;
+}
+
+/**
+ * A mode still missing a measured part of a Playable score. PortWatch keeps a half-measured
+ * score off the race (`modeCounts` in its lab engine). A mode that is not Playable yet is
+ * scored on the ladder alone, and that score is already complete.
+ */
+function modeIncomplete(b: PwBuild, mode: "on" | "off"): boolean {
+  const m = modeBody(b, mode);
+  if (!m?.lab?.playable) return false;
+  const has = (v: number | undefined) => v != null && Number.isFinite(v);
+  const parts: ["perf" | "render" | "memory", (keyof Gta)[]][] = [
+    ["perf", ["fps"]],
+    ["render", ["render"]],
+    ["memory", ["vramGb", "ramGb"]],
+  ];
+  return parts.some(([part, fields]) => !(fields.some((f) => has(m.gta?.[f])) || m.need?.[part] === 0));
+}
+
+/**
+ * On PortWatch's public race: still being tested, and one ray-tracing mode has 25 testers
+ * with every part of its score measured. Retired and held builds stay in the file (an
+ * install of one still matches) and are not ranked.
+ */
+export function onTheRace(b: PwBuild | null): boolean {
+  if (!b || b.status !== "testing") return false;
+  const counts = (mode: "on" | "off") => modeTesters(b, mode) >= 25 && !modeIncomplete(b, mode);
+  return counts("on") || counts("off");
 }
 
 export function fpsOf(m: PwMode | null): number | null {

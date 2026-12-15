@@ -4,7 +4,7 @@
   import { portwatch } from "$lib/stores/portwatch.svelte";
   import { api } from "$lib/api/commands";
   import { ago, num, pct } from "$lib/services/format";
-  import { fpsOf, modeOf, repoName, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
+  import { fpsOf, modeOf, onTheRace, repoName, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
   import { installArt } from "$lib/stores/images.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Segmented from "$lib/components/ui/Segmented.svelte";
@@ -12,7 +12,7 @@
   import Empty from "$lib/components/ui/Empty.svelte";
 
   const totals = $derived(portwatch.data?.community?.totals ?? null);
-  const top = $derived(portwatch.list.slice(0, 12));
+  const top = $derived(portwatch.list.filter((e) => onTheRace(e.pw)).slice(0, 12));
   const scoreColor = (v: number) => (v >= 75 ? "var(--ok)" : v >= 50 ? "var(--warn)" : "var(--bad)");
 
   $effect(() => {

@@ -3,7 +3,7 @@
   import { app } from "$lib/stores/app.svelte";
   import { jobs } from "$lib/stores/jobs.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
-  import { blockOf, fpsOf, modeOf, reported, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
+  import { blockOf, fpsOf, modeOf, onTheRace, reported, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
   import { ago, num, pct } from "$lib/services/format";
   import Segmented from "$lib/components/ui/Segmented.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -21,6 +21,7 @@
   const rows = $derived.by(() => {
     const q = query.trim().toLowerCase();
     return portwatch.list.filter((e) => {
+      if (!onTheRace(e.pw)) return false;
       if (q && !e.name.toLowerCase().includes(q) && !(e.repo ?? "").toLowerCase().includes(q)) return false;
       const m = modeOf(e.pw, portwatch.rt);
       // A build PortWatch has not scored yet (LarpCity Neo) stays in the list.
@@ -41,7 +42,7 @@
     if (!v || query.trim()) return [];
     return portwatch.list
       .filter((e) => {
-        if (!e.pw || blockOf(portwatch.data, e)) return false;
+        if (!onTheRace(e.pw) || blockOf(portwatch.data, e)) return false;
         const m = modeOf(e.pw, "best");
         return reported(m?.byVendor, v) && reported(m?.byOs, "windows");
       })
