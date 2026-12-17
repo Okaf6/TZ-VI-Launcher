@@ -241,6 +241,31 @@ fn adopt_misplaced(id: &str) {
     let _ = std::fs::remove_dir_all(&from_storage);
 }
 
+/// Kelvaroq reads `%LOCALAPPDATA%\kelvaroq\data` until `KELVAROQ_DATA_DIR` points at this
+/// build. A save put in the build's folder is invisible there, and a folder of slots with no
+/// `storage` beside it is treated as a new story. Bring the profile across once, and leave
+/// slots the Saves page already wrote where they are.
+pub(crate) fn keep_profile(data: &Path) {
+    let title = data.join(TITLE);
+    let Some(base) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else { return };
+    let theirs = base.join("kelvaroq").join("data").join(TITLE);
+    if same_path(&theirs, &title) {
+        return;
+    }
+    let user = user_dir(&title.join("saves"));
+    if !has_slots(&user) {
+        let their_user = user_dir(&theirs.join("saves"));
+        if has_slots(&their_user) {
+            let _ = copy_dir(&their_user, &user);
+        }
+    }
+    let storage = title.join("storage");
+    let from = theirs.join("storage");
+    if !has_files(&storage) && has_files(&from) {
+        let _ = copy_dir(&from, &storage);
+    }
+}
+
 /// A build's own `saves` folder (the game's, under its data folder).
 fn build_saves(id: &str) -> PathBuf {
     adopt_misplaced(id);
@@ -606,6 +631,9 @@ pub fn save_apply(state: tauri::State<AppState>, save: String, build: Option<Str
         }
     }
     heal_slot_depth(&saves);
+    if let Some(id) = build.as_deref().filter(|b| install::valid_id(b)) {
+        keep_profile(&install::data_dir(id));
+    }
     if !has_slots(&user) {
         return Err("The save did not land in the folder the game reads (saves\\device\\user).".into());
     }

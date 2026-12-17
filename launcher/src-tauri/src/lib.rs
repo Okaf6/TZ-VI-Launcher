@@ -8,6 +8,7 @@ mod achievements;
 mod cli_help;
 mod images;
 mod install;
+mod kelvaroq;
 mod controls;
 mod crash;
 mod disk;
@@ -172,6 +173,8 @@ pub fn run() {
             sessions::set_session_note,
             play::live_play,
             simpatch::sim_status,
+            kelvaroq::kelvaroq_graphics,
+            kelvaroq::set_kelvaroq_graphics,
             overlay::pc_meters,
             disk::disk_usage,
             disk::disk_clean,

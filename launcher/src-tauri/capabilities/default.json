@@ -78,6 +78,8 @@
     "allow-clear-sessions",
     "allow-delete-session",
     "allow-sim-status",
+    "allow-kelvaroq-graphics",
+    "allow-set-kelvaroq-graphics",
     "allow-disk-usage",
     "allow-disk-clean",
     "allow-build-updates",

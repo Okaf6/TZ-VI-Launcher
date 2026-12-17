@@ -148,6 +148,18 @@ export interface BuildOption {
   hint: string;
 }
 
+/** One key of Kelvaroq's graphics.json, the file its window and F10 share. */
+export interface KelvaroqField {
+  key: string;
+  group: string;
+  label: string;
+  kind: "choice" | "switch" | "number" | string;
+  choices: string[];
+  default: string;
+  /** Empty when the file leaves the key out, so Kelvaroq uses its own default. */
+  value: string;
+}
+
 /** One key of the game's own settings.ini, the file its F10 menu writes. */
 export interface TitleSetting {
   section: string;

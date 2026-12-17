@@ -3,7 +3,7 @@
   import { app } from "$lib/stores/app.svelte";
   import { jobs } from "$lib/stores/jobs.svelte";
   import { portwatch } from "$lib/stores/portwatch.svelte";
-  import { blockOf, fpsOf, modeOf, onTheRace, reported, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
+  import { blockOf, fpsOf, modeOf, offeredEarly, onTheRace, reported, RT_OPTIONS, scoreOf } from "$lib/services/portwatch";
   import { ago, num, pct } from "$lib/services/format";
   import Segmented from "$lib/components/ui/Segmented.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -20,15 +20,17 @@
 
   const rows = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    return portwatch.list.filter((e) => {
-      if (!onTheRace(e.pw)) return false;
+    const match = (e: (typeof portwatch.list)[number]) => {
       if (q && !e.name.toLowerCase().includes(q) && !(e.repo ?? "").toLowerCase().includes(q)) return false;
       const m = modeOf(e.pw, portwatch.rt);
       // A build PortWatch has not scored yet (LarpCity Neo) stays in the list.
       if (vendor && e.pw && !reported(m?.byVendor, vendor)) return false;
       if (os && e.pw && !reported(m?.byOs, os)) return false;
       return true;
-    });
+    };
+    const race = portwatch.list.filter((e) => onTheRace(e.pw) && match(e));
+    const early = portwatch.list.filter((e) => !onTheRace(e.pw) && offeredEarly(e.repo) && match(e));
+    return [...race, ...early];
   });
   const open = $derived.by(() => {
     if (!app.detail) return null;
@@ -144,7 +146,7 @@
             {@const why = blockOf(portwatch.data, e)}
             {@const inst = app.installFor(e.key, e.repo)}
             <tr class="rise group cursor-pointer {why?.tone === 'bad' ? 'opacity-55' : inst ? 'bg-accent/[0.045]' : ''}" style="--i: {n}" onclick={() => (app.detail = e.key)}>
-              <td class="border-b border-line py-2 pr-3 pl-4 text-[12px] tabular text-faint transition-colors duration-200 group-hover:bg-white/4">{n + 1}</td>
+              <td class="border-b border-line py-2 pr-3 pl-4 text-[12px] tabular text-faint transition-colors duration-200 group-hover:bg-white/4">{onTheRace(e.pw) ? n + 1 : "—"}</td>
               <td class="border-b border-line py-2 pr-3 transition-colors duration-200 group-hover:bg-white/4">
                 <div class="flex items-center gap-3">
                   <Cover name={e.name} art={imageKey(e.repo, e.effort)} class="size-8 shrink-0 rounded-md" />

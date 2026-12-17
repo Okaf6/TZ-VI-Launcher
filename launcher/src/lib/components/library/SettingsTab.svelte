@@ -7,6 +7,8 @@
   import type { BuildOption, BuildPrefs, CliView, Install, LaunchMode, SettingsPack } from "$lib/types";
   import { settingLabel as label } from "$lib/services/settingNames";
   import PictureSettings from "$lib/components/library/PictureSettings.svelte";
+  import KelvaroqSettings from "$lib/components/library/KelvaroqSettings.svelte";
+  import { isKelvaroq } from "$lib/services/builds";
   import Select from "$lib/components/ui/Select.svelte";
   import Switch from "$lib/components/ui/Switch.svelte";
   import Segmented from "$lib/components/ui/Segmented.svelte";
@@ -657,7 +659,9 @@
     </section>
   {/if}
 
-  {#if pictureChip}
+  {#if isKelvaroq(inst) && (pictureChip || chip === "memory")}
+    <KelvaroqSettings {inst} group={chip} query={find} {changedOnly} />
+  {:else if pictureChip}
     <PictureSettings {inst} group={chip} query={find} {changedOnly} />
   {/if}
 

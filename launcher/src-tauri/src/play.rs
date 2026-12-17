@@ -498,6 +498,15 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
         crate::mods::pause_all(&id)?;
     }
     let started = install::now();
+    if let Some(rel) = crate::kelvaroq::engine_rel(&app_dir) {
+        // Kelvaroq.exe and kelvaroq-cli open Kelvaroq's window. The game is the engine.
+        if install.exe != rel || install.launch != "exe" {
+            install.exe = rel;
+            install.launch = "exe".into();
+            install.args.clear();
+            let _ = install::save(&install);
+        }
+    }
     if install.launch != "script" {
         crate::cli_help::align(&mut install);
     }
@@ -546,11 +555,16 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
             if !exe.exists() {
                 return Err(format!("{} is missing; install the build again", install.exe));
             }
-            let filled = split_args(if launch_args.trim().is_empty() { DEFAULT_ARGS } else { &launch_args })
-                .into_iter()
-                .map(|a| a.replace("{game_exe}", &game_exe.display().to_string()).replace("{game_dir}", &c.game_dir).replace("{console}", &console))
-                .collect();
-            let args = crate::cli_help::with_console(&install, filled, &console);
+            let kelvaroq = crate::kelvaroq::is_engine(&exe);
+            let args = if kelvaroq {
+                crate::kelvaroq::launch_args(&game_exe, &console, &install.prefs)
+            } else {
+                let filled = split_args(if launch_args.trim().is_empty() { DEFAULT_ARGS } else { &launch_args })
+                    .into_iter()
+                    .map(|a| a.replace("{game_exe}", &game_exe.display().to_string()).replace("{game_dir}", &c.game_dir).replace("{console}", &console))
+                    .collect();
+                crate::cli_help::with_console(&install, filled, &console)
+            };
             let home = exe.parent().unwrap_or(app_dir.as_path());
             ensure_runtimes(home)?;
             let mut cmd = Command::new(&exe);
@@ -558,7 +572,8 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
             // Vodka-launcher puts --stream-budget / --card-budget before the trailing `--`.
             // Builds that do not take those flags ignore unknown args poorly, so only add
             // them when the filled line already uses the `run` form (every PortWatch larp fork).
-            if args.iter().any(|a| a == "run") {
+            // Kelvaroq already has those flags in front of `--`, where its engine reads them.
+            if !kelvaroq && args.iter().any(|a| a == "run") {
                 if let Some(mb) = install.prefs.stream_budget {
                     cmd.arg("--stream-budget").arg(mb.to_string());
                 }
@@ -566,10 +581,18 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
                     cmd.arg("--card-budget").arg(mb.to_string());
                 }
             }
-            // Every PortWatch build that descends from VIctory / larp reads these. Builds that
-            // ignore them are unchanged. Data/cache sit on the package folder (app\, or the
-            // wrapper zip folder such as LarpNeo\) so Saves and Play share one place.
-            larp_env(&mut cmd, &exe, &pkg, &c.controls, &install.prefs);
+            if kelvaroq {
+                let data = install::data_dir(&id);
+                let cache = data.parent().map(|p| p.join("cache")).unwrap_or_else(|| app_dir.join("cache"));
+                let _ = std::fs::create_dir_all(&data);
+                let _ = std::fs::create_dir_all(&cache);
+                crate::kelvaroq::prepare(&mut cmd, &exe, &game_exe, &console, &data, &cache)?;
+            } else {
+                // Every PortWatch build that descends from VIctory / larp reads these. Builds that
+                // ignore them are unchanged. Data/cache sit on the package folder (app\, or the
+                // wrapper zip folder such as LarpNeo\) so Saves and Play share one place.
+                larp_env(&mut cmd, &exe, &pkg, &c.controls, &install.prefs);
+            }
             let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "build".into());
             let log = logs.join(format!("{stem}-{console}-{started}.log"));
             (cmd, log.clone(), log)
@@ -580,7 +603,13 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
     }
     let out = std::fs::File::create(&log).map_err(|e| e.to_string())?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
-    let work = if install.launch == "script" { pkg.clone() } else { app_dir.clone() };
+    let work = if crate::kelvaroq::is_engine(&app_dir.join(&install.exe)) {
+        app_dir.join(&install.exe).parent().unwrap_or(app_dir.as_path()).to_path_buf()
+    } else if install.launch == "script" {
+        pkg.clone()
+    } else {
+        app_dir.clone()
+    };
     cmd.current_dir(&work).stdin(Stdio::null()).stdout(Stdio::from(out)).stderr(Stdio::from(err)).creation_flags(CREATE_NO_WINDOW);
     let child = cmd.spawn().map_err(|e| format!("could not start {}: {e}", install.name))?;
 

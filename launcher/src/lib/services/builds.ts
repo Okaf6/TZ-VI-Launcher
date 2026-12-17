@@ -23,6 +23,13 @@ export function vodkaOrLarp(i: Install): boolean {
   return stem === "vodka" || stem.startsWith("larp");
 }
 
+/** Kelvaroq. Play starts its engine; picture settings are its graphics.json. */
+export function isKelvaroq(i: Install): boolean {
+  if ((i.repo ?? "").toLowerCase() === "fablinoo/kelvaroq") return true;
+  const name = i.exe.split(/[/\\]/).pop()?.toLowerCase() ?? "";
+  return name.startsWith("kelvaroq-engine") || name.startsWith("kelvaroq-cli");
+}
+
 export function isLarp(i: Install): boolean {
   const name = i.exe.split("\\").pop()?.toLowerCase() ?? "";
   return name.startsWith("larp");

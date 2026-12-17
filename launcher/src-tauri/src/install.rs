@@ -272,12 +272,12 @@ pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) && !id.starts_with('.')
 }
 
-/// A build's own desktop launcher (`vodka-launcher.exe` and the same kind of program).
-/// The launcher starts the port itself and never opens these.
+/// A build's own desktop launcher (`vodka-launcher.exe`, `Kelvaroq.exe`, and the same
+/// kind of program). The launcher starts the port itself and never opens these.
 pub(crate) fn foreign_launcher(path: &str) -> bool {
-    Path::new(path)
-        .file_stem()
-        .is_some_and(|s| s.to_string_lossy().to_ascii_lowercase().contains("launcher"))
+    let stem = Path::new(path).file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    // `Kelvaroq.exe` is that package's window. The game is `native\kelvaroq-engine.exe`.
+    stem.contains("launcher") || stem == "kelvaroq"
 }
 
 pub fn load(id: &str) -> Option<Install> {
@@ -527,19 +527,24 @@ pub(crate) fn unpack(r: &Reporter, archive: &Path, into: &Path) -> Result<(), St
     Ok(())
 }
 
+fn is_package(dir: &Path) -> bool {
+    dir.join("bin").join("launch.ps1").is_file()
+        || dir.join("bin").join("larp.exe").is_file()
+        || dir.join("kelvaroq-cli.exe").is_file()
+}
+
 /// Archives often hold one folder (`Larp\`, `LarpNeo\`, `repo-main\`): that folder is the
 /// content. A readme beside the folder does not keep it wrapped, when that folder is the
-/// package (`bin\launch.ps1` or `bin\larp.exe`).
+/// package (`bin\launch.ps1`, `bin\larp.exe`, or `kelvaroq-cli.exe`).
 pub(crate) fn content_root(dir: &Path) -> PathBuf {
     let mut dir = dir.to_path_buf();
     for _ in 0..3 {
-        if dir.join("bin").join("launch.ps1").is_file() || dir.join("bin").join("larp.exe").is_file() {
+        if is_package(&dir) {
             break;
         }
         let entries: Vec<_> = std::fs::read_dir(&dir).map(|d| d.flatten().collect()).unwrap_or_default();
         let dirs: Vec<_> = entries.iter().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).collect();
-        let package = dirs.len() == 1
-            && (dirs[0].path().join("bin").join("launch.ps1").is_file() || dirs[0].path().join("bin").join("larp.exe").is_file());
+        let package = dirs.len() == 1 && is_package(&dirs[0].path());
         if entries.len() == 1 && dirs.len() == 1 || package {
             dir = dirs[0].path();
         } else {
@@ -612,6 +617,12 @@ pub(crate) fn survey(mut install: &mut Install) {
     if install.exe.is_empty() || !exes.contains(&install.exe) {
         install.exe = pick_exe(&app, &exes, &install.repo);
     }
+    // An install that was pointed at kelvaroq-cli still opens Kelvaroq's window.
+    // The engine is the program Play runs.
+    if let Some(rel) = crate::kelvaroq::engine_rel(&app) {
+        install.exe = rel;
+        install.launch = "exe".into();
+    }
     if install.args.trim().is_empty() {
         install.args = crate::play::DEFAULT_ARGS.to_owned();
     }
@@ -639,6 +650,7 @@ fn pick_exe(app: &Path, exes: &[String], repo: &str) -> String {
     let size = |p: &String| std::fs::metadata(app.join(p)).map(|m| m.len()).unwrap_or(0);
     exes.iter()
         .find(|p| stem(p) == "larp")
+        .or_else(|| exes.iter().find(|p| stem(p) == "kelvaroq-engine"))
         .or_else(|| exes.iter().find(|p| !repo_name.is_empty() && stem(p) == repo_name))
         .or_else(|| exes.iter().max_by_key(|p| size(p)))
         .cloned()
@@ -679,6 +691,11 @@ pub fn install_release(app: AppHandle, jobs: tauri::State<Jobs>, file: ReleaseFi
     let lower = file.asset.to_ascii_lowercase();
     if ![".zip", ".7z", ".exe", ".tar.gz", ".tgz"].iter().any(|e| lower.ends_with(e)) {
         return Err("the launcher can install .zip, .7z and .exe release files".into());
+    }
+    // A setup exe installs that build for the Windows account. The launcher keeps the
+    // portable zip and starts the program itself.
+    if lower.ends_with(".exe") && (lower.contains("setup") || lower.contains("install")) {
+        return Err("that file is an installer. Install the Windows zip from the same release.".into());
     }
     start_job(&app, &jobs, &file.id.clone(), move |r| {
         let dir = build_dir(&file.id);
@@ -890,6 +907,9 @@ pub fn build_source(app: AppHandle, jobs: tauri::State<Jobs>, id: String, name: 
     }
     if repo.eq_ignore_ascii_case("larpcity/larpcity-neo") {
         return Err("LarpCity Neo is not built with cargo. Install a release zip; it starts through its own bin\\launch.ps1.".into());
+    }
+    if repo.eq_ignore_ascii_case("fablinoo/kelvaroq") {
+        return Err("Kelvaroq is installed from its Windows zip. Play starts native\\kelvaroq-engine.exe.".into());
     }
     let cargo = cargo_path().ok_or("Rust is not installed. Download it from https://rustup.rs/ and run the installer, then try again.")?;
     if !msvc_found() {
@@ -1198,5 +1218,24 @@ fn restore_saves(id: &str) {
         if std::fs::rename(dir.join("data"), &data).is_ok() {
             let _ = std::fs::remove_dir(&dir);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kelvaroq_is_started_through_its_cli() {
+        let dir = std::env::temp_dir().join(format!("tzvi-kelvaroq-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("native")).unwrap();
+        std::fs::write(dir.join("Kelvaroq.exe"), vec![0; 8]).unwrap();
+        std::fs::write(dir.join("kelvaroq-cli.exe"), vec![0; 4]).unwrap();
+        std::fs::write(dir.join("native").join("kelvaroq-engine.exe"), vec![0; 64]).unwrap();
+        let names = ["Kelvaroq.exe", "kelvaroq-cli.exe", r"native\kelvaroq-engine.exe"];
+        let kept: Vec<String> = names.into_iter().filter(|n| !foreign_launcher(n)).map(|n| n.to_owned()).collect();
+        assert_eq!(pick_exe(&dir, &kept, "fablinoo/kelvaroq"), r"native\kelvaroq-engine.exe");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

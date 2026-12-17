@@ -24,6 +24,7 @@ import type {
   Controls,
   GitHubInfo,
   Install,
+  KelvaroqField,
   LaunchMode,
   LauncherUpdate,
   LogTail,
@@ -197,6 +198,8 @@ export const api = {
   setSessionNote: (build: string, started: number, note: string) => invoke<boolean>("set_session_note", { build, started, note }),
   livePlay: () => invoke<LivePlay | null>("live_play"),
   simStatus: (id: string) => invoke<SimStatus>("sim_status", { id }),
+  kelvaroqGraphics: (id: string) => invoke<KelvaroqField[]>("kelvaroq_graphics", { id }),
+  setKelvaroqGraphics: (id: string, key: string, value: string) => invoke<KelvaroqField[]>("set_kelvaroq_graphics", { id, key, value }),
   pcMeters: () => invoke<PcMeters>("pc_meters"),
   saveUseSlot: (build: string | null, slot: string) => invoke<SavesView>("save_use_slot", { build, slot }),
   /** With `quick`, the last measured report (null if none yet) without measuring. */

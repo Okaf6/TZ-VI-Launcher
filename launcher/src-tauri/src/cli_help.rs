@@ -89,6 +89,7 @@ impl LaunchForm {
     /// The command line Play should use when the build has never been given one of its own.
     pub fn starter(&self) -> String {
         match self.command.as_str() {
+            "play" if self.series == "console" => r#"play "{game_exe}" --console {console}"#.into(),
             "play" => r#"play "{game_exe}""#.into(),
             "--play" if self.series == "console" => "--play --console {console}".into(),
             "--play" => "--play".into(),
@@ -124,6 +125,11 @@ pub fn cached(inst: &Install) -> Option<LaunchForm> {
 /// line is still the larp one, replaces it with the command this program documents.
 pub fn align(inst: &mut Install) {
     if inst.has_script || inst.launch == "script" || inst.exe.is_empty() {
+        return;
+    }
+    // Kelvaroq's engine is started with a fixed line. Its `--help` is not what Play follows,
+    // and the CLI beside it opens Kelvaroq's own window.
+    if Path::new(&inst.exe).file_stem().is_some_and(|s| s.eq_ignore_ascii_case("kelvaroq-engine")) {
         return;
     }
     let Some(form) = form_for(inst) else { return };
@@ -529,5 +535,18 @@ Options:
         let form = parse_form("--play", help);
         assert_eq!(form.series, "console");
         assert_eq!(form.starter(), "--play --console {console}");
+    }
+
+    #[test]
+    fn kelvaroq_play_takes_the_game_and_the_console() {
+        let top = "Commands:\n  play       Run the game with the native backend\n  launch     Start a game from the library\n";
+        assert_eq!(preferred_command(top), "play");
+        let sub = "Usage: kelvaroq-cli.exe play [OPTIONS] <IMAGE>\nOptions:\n      --console <CONSOLE>  Virtual console profile [default: series-x] [possible values: series-x, series-s]\n";
+        let form = parse_form("play", sub);
+        assert_eq!(form.series, "console");
+        assert_eq!(form.starter(), r#"play "{game_exe}" --console {console}"#);
+        assert!(crate::install::foreign_launcher("Kelvaroq.exe"));
+        assert!(!crate::install::foreign_launcher("kelvaroq-cli.exe"));
+        assert!(!crate::install::foreign_launcher(r"native\kelvaroq-engine.exe"));
     }
 }

@@ -79,6 +79,14 @@ export function onTheRace(b: PwBuild | null): boolean {
   return counts("on") || counts("off");
 }
 
+/**
+ * On the Builds list before the public race. PortWatch lists Kelvaroq as testing, with
+ * fewer than 25 reports, so it is not ranked. The sheet still offers its own releases.
+ */
+export function offeredEarly(repo: string | null): boolean {
+  return (repo ?? "").toLowerCase() === "fablinoo/kelvaroq";
+}
+
 export function fpsOf(m: PwMode | null): number | null {
   return m?.gta?.fps ?? m?.fps ?? null;
 }
@@ -145,7 +153,11 @@ export function blockOf(pw: PortWatch | null, e: Entry): Block | null {
   }
   const n = (pw?.tracker?.nukedBuilds ?? []).find((x) => lower(repoName(x.repo)) === lower(repoName(e.repo)));
   if (n) return { label: `Taken down (${n.cause.toUpperCase()}, ${n.at})`, tone: "bad" };
-  const missing = e.effort?.stats?.missingStatus;
+  // The effort can still name an older repository. A 451 or 404 there is that old
+  // repository, not the one the build lists now (Kelvaroq moved after a takedown).
+  const effortRepo = lower(repoName(e.effort?.repo));
+  const sameRepo = !effortRepo || effortRepo === lower(repoName(e.repo));
+  const missing = sameRepo ? e.effort?.stats?.missingStatus : undefined;
   if (missing === 451) return { label: "Taken down (DMCA)", tone: "bad" };
   if (missing === 404) return { label: "Gone from GitHub", tone: "bad" };
   return null;

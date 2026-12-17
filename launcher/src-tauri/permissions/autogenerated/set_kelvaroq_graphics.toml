@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-kelvaroq-graphics"
+description = "Enables the set_kelvaroq_graphics command without any pre-configured scope."
+commands.allow = ["set_kelvaroq_graphics"]
+
+[[permission]]
+identifier = "deny-set-kelvaroq-graphics"
+description = "Denies the set_kelvaroq_graphics command without any pre-configured scope."
+commands.deny = ["set_kelvaroq_graphics"]

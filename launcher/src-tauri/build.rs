@@ -60,6 +60,8 @@ const COMMANDS: &[&str] = &[
     "set_session_note",
     "live_play",
     "sim_status",
+    "kelvaroq_graphics",
+    "set_kelvaroq_graphics",
     "pc_meters",
     "disk_usage",
     "disk_clean",
