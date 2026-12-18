@@ -15,6 +15,7 @@
   import SessionRow from "$lib/components/library/SessionRow.svelte";
   import SessionSheet from "$lib/components/library/SessionSheet.svelte";
   import ShaderCard from "$lib/components/library/ShaderCard.svelte";
+  import BroughtCard from "$lib/components/library/BroughtCard.svelte";
   import PortWatchStrip from "$lib/components/library/PortWatchStrip.svelte";
   import PortWatchRail from "$lib/components/library/PortWatchRail.svelte";
 
@@ -257,6 +258,7 @@
         </section>
       {/if}
 
+      {#if !running}<BroughtCard {inst} />{/if}
       {#if !running}<ShaderCard {inst} />{/if}
       <PortWatchStrip {inst} />
     </div>

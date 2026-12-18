@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-brought-copy"
+description = "Enables the brought_copy command without any pre-configured scope."
+commands.allow = ["brought_copy"]
+
+[[permission]]
+identifier = "deny-brought-copy"
+description = "Denies the brought_copy command without any pre-configured scope."
+commands.deny = ["brought_copy"]

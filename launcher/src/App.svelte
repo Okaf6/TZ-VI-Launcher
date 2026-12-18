@@ -25,6 +25,7 @@
   import WhatsNew from "$lib/components/WhatsNew.svelte";
   import QuickJump from "$lib/components/QuickJump.svelte";
   import DiskPage from "./pages/DiskPage.svelte";
+  import ExperimentalPage from "./pages/ExperimentalPage.svelte";
   import { startSpotlight } from "$lib/services/spotlight";
 
   onMount(() => {
@@ -89,6 +90,7 @@
             {:else if app.route === "crash"}<CrashPage />
             {:else if app.route === "disk"}<DiskPage />
             {:else if app.route === "themes"}<ThemesPage />
+            {:else if app.route === "experimental"}<ExperimentalPage />
             {:else}<SettingsPage />{/if}
             </div>
           {/key}

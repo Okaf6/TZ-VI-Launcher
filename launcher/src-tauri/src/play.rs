@@ -108,6 +108,8 @@ pub struct Run {
     pub setup: sessions::Setup,
     /// The simulation cap this launcher wrote, so turning the setting off can put the stock value back.
     pub sim_written: Option<f32>,
+    /// The height cap this session raised, so turning it off can put the stock height back.
+    pub sky: crate::sky::Hold,
     sim_try: std::time::Instant,
 }
 
@@ -143,6 +145,9 @@ pub struct Config {
     /// Installed builds, in the order the player dragged them. Missing ids stay at the end.
     #[serde(default)]
     pub install_order: Vec<String>,
+    /// Features that are still being tried. Off until the player turns them on in Settings.
+    #[serde(default)]
+    pub experimental: bool,
 }
 
 fn series_s() -> String {
@@ -175,7 +180,7 @@ fn no() -> bool {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { game_dir: String::new(), console: series_s(), controls: auto_controls(), selected: String::new(), minimize: false, accent: violet(), theme: night(), save_dir: String::new(), seen_notes: Vec::new(), notes_ready: false, install_order: Vec::new() }
+        Config { game_dir: String::new(), console: series_s(), controls: auto_controls(), selected: String::new(), minimize: false, accent: violet(), theme: night(), save_dir: String::new(), seen_notes: Vec::new(), notes_ready: false, install_order: Vec::new(), experimental: false }
     }
 }
 
@@ -252,6 +257,7 @@ pub struct Choices {
     minimize: Option<bool>,
     accent: Option<String>,
     theme: Option<String>,
+    experimental: Option<bool>,
 }
 
 #[tauri::command]
@@ -275,7 +281,11 @@ pub fn set_choices(state: tauri::State<AppState>, choices: Choices) -> Result<St
     if let Some(v) = choices.theme.filter(|v| known_theme(v)) {
         c.theme = v;
     }
+    if let Some(v) = choices.experimental {
+        c.experimental = v;
+    }
     save_config(&c)?;
+    crate::experimental::sync_all();
     Ok(status_of(&state))
 }
 
@@ -444,6 +454,8 @@ pub async fn shortcut_play(app: AppHandle) -> Result<Option<Status>, String> {
 fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<Status, String> {
     let id = id.to_owned();
     let mut install = install::load(&id).ok_or("this build is not installed")?;
+    let app_dir = build_dir(&id).join("app");
+    let pkg = install::package_dir(&install);
     // An install that remembered the build's own launcher (vodka-launcher.exe) is pointed
     // at the port instead, once, before anything is started.
     if install::foreign_launcher(&install.exe) {
@@ -459,10 +471,8 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
     let console = once
         .filter(|s| s == "series-s" || s == "series-x")
         .unwrap_or_else(|| if install.prefs.console.is_empty() { c.console.clone() } else { install.prefs.console.clone() });
-    let app_dir = build_dir(&id).join("app");
     // The package is `app\`, or the one wrapper folder a release zip kept (`LarpNeo\`).
     // The script reads game-dir.txt and writes logs there, beside its own bin\.
-    let pkg = install::package_dir(&install);
     replacement_shaders(&pkg)?;
     // Changes made while the game last ran, if the launcher closed before it did.
     let _ = crate::options::apply_pending(&id);
@@ -510,6 +520,7 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
     if install.launch != "script" {
         crate::cli_help::align(&mut install);
     }
+    let script = install.launch_script();
     let launch_args = install.args.clone();
     // Neo's playable package is the release zip. Its own series-x.cmd runs bin\launch.ps1,
     // which starts `larp.exe run <game> --execute`. A source build has no such package.
@@ -517,7 +528,7 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
         return Err("LarpCity Neo starts from its release zip, through bin\\launch.ps1 (what series-x.cmd runs). Building the source does not make that package.".into());
     }
 
-    let (mut cmd, log, game_log) = match (install.launch.as_str(), install.launch_script()) {
+    let (mut cmd, log, game_log) = match (install.launch.as_str(), script) {
         ("script", Some(script)) => {
             let mut cmd = Command::new(powershell());
             cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script);
@@ -636,6 +647,7 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
         exe: install.exe.clone(),
         setup,
         sim_written: None,
+        sky: crate::sky::Hold::default(),
         sim_try: std::time::Instant::now() - Duration::from_secs(3),
     });
     watch(app.clone());
@@ -870,6 +882,8 @@ fn watch(app: AppHandle) {
                         if crate::simpatch::vodka_or_larp(&inst.exe) {
                             let pid = run.child.id();
                             let _ = crate::simpatch::sync(pid, inst.prefs.sim_patch, inst.prefs.sim_cap_ms, &mut run.sim_written);
+                            let sky_on = crate::experimental::sky_enabled();
+                            let _ = crate::sky::sync(pid, sky_on, &mut run.sky);
                         }
                     }
                 }

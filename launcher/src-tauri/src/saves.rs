@@ -241,6 +241,40 @@ fn adopt_misplaced(id: &str) {
     let _ = std::fs::remove_dir_all(&from_storage);
 }
 
+/// Copies a `7952987A` folder a PortWatch build already wrote (saves, the profile, and
+/// `settings.ini`) into this install. Slots already here are backed up first.
+pub(crate) fn absorb_title(from_title: &Path, id: &str) -> Result<(), String> {
+    let dest = install::data_dir(id).join(TITLE);
+    let user = user_dir(&dest.join("saves"));
+    if has_slots(&user) {
+        let keep = backups_dir().join(format!("{}-brought", install::now()));
+        let _ = install::copy_tree(&user, &keep.join("slots"));
+        let storage = dest.join("storage");
+        if has_files(&storage) {
+            let _ = install::copy_tree(&storage, &keep.join("storage"));
+        }
+    }
+    let saves = from_title.join("saves");
+    if saves.is_dir() {
+        install::copy_tree(&saves, &dest.join("saves"))?;
+    }
+    let storage = from_title.join("storage");
+    if storage.is_dir() {
+        install::copy_tree(&storage, &dest.join("storage"))?;
+    }
+    let ini = from_title.join("settings.ini");
+    if ini.is_file() {
+        if let Some(parent) = dest.join("settings.ini").parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::copy(&ini, dest.join("settings.ini")).map_err(|e| e.to_string())?;
+    }
+    if install::load(id).is_some_and(|inst| inst.id.eq_ignore_ascii_case("kelvaroq") || inst.repo.to_ascii_lowercase().contains("kelvaroq")) {
+        keep_profile(&install::data_dir(id));
+    }
+    Ok(())
+}
+
 /// Kelvaroq reads `%LOCALAPPDATA%\kelvaroq\data` until `KELVAROQ_DATA_DIR` points at this
 /// build. A save put in the build's folder is invisible there, and a folder of slots with no
 /// `storage` beside it is treated as a new story. Bring the profile across once, and leave

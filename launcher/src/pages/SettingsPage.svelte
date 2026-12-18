@@ -97,6 +97,13 @@
     <div class="mb-8 panel flex flex-col divide-y divide-line p-0!">
       <div class={row}>
         <div>
+          <p class="font-medium">Experimental features</p>
+          <p class="text-xs text-muted">Shows Experimental under Play. Each thing in there has its own switch.</p>
+        </div>
+        <Switch label="Experimental features" checked={c.experimental === true} onChange={(v) => void save({ experimental: v })} />
+      </div>
+      <div class={row}>
+        <div>
           <p class="font-medium">Minimize while playing</p>
           <p class="text-xs text-muted">Off by default: the launcher stays open while the game runs. Turn this on to tuck the window away until the game closes.</p>
         </div>

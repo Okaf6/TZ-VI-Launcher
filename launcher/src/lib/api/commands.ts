@@ -23,6 +23,8 @@ import type {
   ConsoleKind,
   Controls,
   GitHubInfo,
+  Brought,
+  ExpStatus,
   Install,
   KelvaroqField,
   LaunchMode,
@@ -64,6 +66,7 @@ export interface Choices {
   minimize?: boolean;
   accent?: Accent;
   theme?: string;
+  experimental?: boolean;
 }
 
 export interface ReleaseFile {
@@ -180,6 +183,10 @@ export const api = {
   shaderStatus: (id: string) => invoke<ShaderStatus>("shader_status", { id }),
   shaderPrepare: (id: string) => invoke<string>("shader_prepare", { id }),
   shaderClear: (id: string) => invoke<ShaderStatus>("shader_clear", { id }),
+  experimentalStatus: (id: string) => invoke<ExpStatus>("experimental_status", { id }),
+  experimentalSet: (id: string, feature: string, on: boolean) => invoke<ExpStatus>("experimental_set", { id, feature, on }),
+  broughtList: (id: string) => invoke<Brought>("brought_list", { id }),
+  broughtCopy: (id: string, kind: string, from: string) => invoke<string>("brought_copy", { id, kind, from }),
   runtimeStatus: (id: string) => invoke<RuntimeList>("runtime_status", { id }),
   runtimeInstall: (id: string, component: string) => invoke<string>("runtime_install", { id, component }),
   runtimeImport: (id: string) => invoke<RuntimeList>("runtime_import", { id }),

@@ -9,6 +9,7 @@ export type Area = "builds" | "saves" | "mods" | "sessions" | "shaders" | "contr
 const AREAS: Record<string, Area[]> = {
   choose_game: ["builds"],
   set_choices: ["builds"],
+  experimental_set: ["mods"],
   set_launch: ["builds"],
   set_kelvaroq_graphics: ["builds"],
   reorder_installs: ["builds"],

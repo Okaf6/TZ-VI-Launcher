@@ -100,6 +100,8 @@
     "allow-save-import-source",
     "allow-save-picture",
     "allow-shader-status",
+    "allow-brought-list",
+    "allow-brought-copy",
     "allow-shader-prepare",
     "allow-shader-clear",
     "allow-runtime-status",
@@ -111,6 +113,8 @@
     "allow-import-build",
     "allow-notes-pending",
     "allow-notes-seen",
-    "allow-release-notes"
+    "allow-release-notes",
+    "allow-experimental-status",
+    "allow-experimental-set"
   ]
 }

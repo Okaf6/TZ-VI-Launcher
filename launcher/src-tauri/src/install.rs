@@ -1144,7 +1144,7 @@ fn folder_has_program(dir: &Path, depth: u32) -> bool {
 }
 
 /// Copies files. A junction or symlink is left behind so the original folder stays put.
-fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
     for entry in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
         let path = entry.path();

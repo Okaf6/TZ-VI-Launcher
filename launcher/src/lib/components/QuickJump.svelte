@@ -3,7 +3,7 @@
   // Everything is matched here, on the PC: nothing is sent anywhere.
   import { Dialog } from "bits-ui";
   import {
-    Search, CornerDownLeft, Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, Save, Trophy, Radar, Info, LifeBuoy, HardDrive, Boxes, PowerOff, Sparkles, SlidersHorizontal, Keyboard, FolderOpen, Gamepad2, Palette, CircleHelp,
+    Search, CornerDownLeft, Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, Save, Trophy, Radar, Info, LifeBuoy, HardDrive, Boxes, PowerOff, Sparkles, SlidersHorizontal, Keyboard, FolderOpen, Gamepad2, Palette, CircleHelp, FlaskConical,
   } from "@lucide/svelte";
   import type { Component } from "svelte";
   import { api } from "$lib/api/commands";
@@ -54,7 +54,10 @@
   ];
 
   const items = $derived.by((): Item[] => {
-    const out: Item[] = PAGES.map((p) => ({ id: `page-${p.route}`, title: p.title, hint: "Page", group: "Pages", icon: p.icon, words: p.words, run: () => app.open(p.route) }));
+    const pages = app.status?.config.experimental === true
+      ? [...PAGES, { route: "experimental" as Route, title: "Experimental", icon: FlaskConical, words: "experimental menu tz-vi vicehook test" }]
+      : PAGES;
+    const out: Item[] = pages.map((p) => ({ id: `page-${p.route}`, title: p.title, hint: "Page", group: "Pages" as const, icon: p.icon, words: p.words, run: () => app.open(p.route) }));
     for (const i of app.installs) {
       out.push({ id: `build-${i.id}`, title: i.name, hint: `${i.version} · build`, group: "Builds", icon: Boxes, words: `${i.repo} build open`, run: () => app.openBuild(i.id) });
       out.push({ id: `build-${i.id}-settings`, title: `${i.name} · Settings`, hint: "Build tab", group: "Builds", icon: SlidersHorizontal, words: "picture graphics options launch", run: () => app.openBuild(i.id, "settings") });

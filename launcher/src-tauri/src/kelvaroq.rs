@@ -96,6 +96,10 @@ pub fn title_key(exe_name: &str) -> String {
     hex::encode(hash)[..16].to_owned()
 }
 
+pub(crate) fn graphics_file() -> Result<PathBuf, String> {
+    graphics_path(&game_exe())
+}
+
 fn graphics_path(game_exe: &Path) -> Result<PathBuf, String> {
     let name = game_exe.file_name().and_then(|s| s.to_str()).ok_or("the game path has no file name")?;
     let appdata = std::env::var_os("APPDATA").map(PathBuf::from).ok_or("APPDATA is not set")?;

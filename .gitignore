@@ -101,3 +101,8 @@ CLAUDE.local.md
 # Private notes, never pushed
 /launcher/LAUNCHER IDEAS.md
 inspo.md
+
+# The TZ-VI menu embedded by the launcher. Built from experimental/vice-menu (MIT). Not game files.
+!/launcher/src-tauri/experimental/vice-menu/build/ViceHook.dll
+!/launcher/src-tauri/experimental/vice-menu/build/xinput1_4.dll
+!/launcher/src-tauri/experimental/vice-menu/build/tzvi-menu-data.zip

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-experimental-status"
+description = "Enables the experimental_status command without any pre-configured scope."
+commands.allow = ["experimental_status"]
+
+[[permission]]
+identifier = "deny-experimental-status"
+description = "Denies the experimental_status command without any pre-configured scope."
+commands.deny = ["experimental_status"]

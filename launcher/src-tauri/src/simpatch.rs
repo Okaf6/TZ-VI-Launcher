@@ -132,13 +132,13 @@ fn sync_win(root: u32, on: bool, cap_ms: u16, written: &mut Option<f32>) -> (Str
 }
 
 #[cfg(windows)]
-struct TitleModule {
-    pid: u32,
-    base: u64,
+pub(crate) struct TitleModule {
+    pub pid: u32,
+    pub base: u64,
 }
 
 #[cfg(windows)]
-fn find_title(root: u32) -> Option<TitleModule> {
+pub(crate) fn find_title(root: u32) -> Option<TitleModule> {
     use std::collections::HashSet;
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -226,7 +226,7 @@ fn wide(buf: &[u16]) -> String {
 }
 
 #[cfg(windows)]
-fn open_target(pid: u32) -> Option<windows_sys::Win32::Foundation::HANDLE> {
+pub(crate) fn open_target(pid: u32) -> Option<windows_sys::Win32::Foundation::HANDLE> {
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE};
     let access = PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_QUERY_INFORMATION;
     let handle = unsafe { OpenProcess(access, 0, pid) };
@@ -234,7 +234,7 @@ fn open_target(pid: u32) -> Option<windows_sys::Win32::Foundation::HANDLE> {
 }
 
 #[cfg(windows)]
-fn read_bytes(process: windows_sys::Win32::Foundation::HANDLE, address: u64, len: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn read_bytes(process: windows_sys::Win32::Foundation::HANDLE, address: u64, len: usize) -> Result<Vec<u8>, String> {
     use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
     let mut buf = vec![0u8; len];
     let mut read = 0usize;
@@ -282,6 +282,43 @@ fn write_f32(process: windows_sys::Win32::Foundation::HANDLE, address: u64, valu
         unsafe { VirtualProtectEx(process, location, data.len(), old, &mut ignored_prot) };
         return Err("The value did not read back. The previous value was put back.".into());
     }
+    let mut ignored_prot = 0u32;
+    unsafe { VirtualProtectEx(process, location, data.len(), old, &mut ignored_prot) };
+    Ok(())
+}
+
+/// Writes `data` and reads it back. On a mismatch the previous bytes are put back.
+#[cfg(windows)]
+pub(crate) fn write_bytes(process: windows_sys::Win32::Foundation::HANDLE, address: u64, data: &[u8]) -> Result<(), String> {
+    use windows_sys::Win32::System::Diagnostics::Debug::{FlushInstructionCache, ReadProcessMemory, WriteProcessMemory};
+    use windows_sys::Win32::System::Memory::{VirtualProtectEx, PAGE_EXECUTE_READWRITE};
+    let location = address as *const _;
+    let mut old = 0u32;
+    let protected = unsafe { VirtualProtectEx(process, location, data.len(), PAGE_EXECUTE_READWRITE, &mut old) };
+    if protected == 0 {
+        return Err("Could not change memory protection. Nothing was written.".into());
+    }
+    let mut original = vec![0u8; data.len()];
+    let mut got = 0usize;
+    let _ = unsafe { ReadProcessMemory(process, location, original.as_mut_ptr().cast(), original.len(), &mut got) };
+    let mut wrote = 0usize;
+    let ok = unsafe { WriteProcessMemory(process, location, data.as_ptr().cast(), data.len(), &mut wrote) };
+    if ok == 0 || wrote != data.len() {
+        let mut ignored = 0usize;
+        let _ = unsafe { WriteProcessMemory(process, location, original.as_ptr().cast(), original.len(), &mut ignored) };
+        let mut ignored_prot = 0u32;
+        unsafe { VirtualProtectEx(process, location, data.len(), old, &mut ignored_prot) };
+        return Err("The write did not finish. The previous bytes were put back.".into());
+    }
+    let check = read_bytes(process, address, data.len())?;
+    if check != data {
+        let mut ignored = 0usize;
+        let _ = unsafe { WriteProcessMemory(process, location, original.as_ptr().cast(), original.len(), &mut ignored) };
+        let mut ignored_prot = 0u32;
+        unsafe { VirtualProtectEx(process, location, data.len(), old, &mut ignored_prot) };
+        return Err("The bytes did not read back. The previous bytes were put back.".into());
+    }
+    unsafe { FlushInstructionCache(process, location, data.len()) };
     let mut ignored_prot = 0u32;
     unsafe { VirtualProtectEx(process, location, data.len(), old, &mut ignored_prot) };
     Ok(())

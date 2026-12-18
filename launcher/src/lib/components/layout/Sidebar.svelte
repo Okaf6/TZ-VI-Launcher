@@ -1,6 +1,6 @@
 <script lang="ts">
   import { DropdownMenu } from "bits-ui";
-  import { Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, ArrowUpCircle, Download, Save, Trophy, Radar, Info, LifeBuoy, HardDrive, Palette, ChevronRight, CircleHelp, Plus, FolderInput } from "@lucide/svelte";
+  import { Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, ArrowUpCircle, Download, Save, Trophy, Radar, Info, LifeBuoy, HardDrive, Palette, ChevronRight, CircleHelp, Plus, FolderInput, FlaskConical } from "@lucide/svelte";
   import type { Component } from "svelte";
   import { api } from "$lib/api/commands";
   import { app, type Route } from "$lib/stores/app.svelte";
@@ -9,13 +9,17 @@
   import { installArt } from "$lib/stores/images.svelte";
   import Cover from "$lib/components/ui/Cover.svelte";
 
-  const primary: { route: Route; label: string; icon: Component }[] = [
-    { route: "library", label: "Play", icon: Play },
-    { route: "builds", label: "Builds", icon: LayoutList },
-    { route: "mods", label: "Mods", icon: Puzzle },
-    { route: "saves", label: "Saves", icon: Save },
-    { route: "sessions", label: "Sessions", icon: History },
-  ];
+  const primary = $derived.by((): { route: Route; label: string; icon: Component }[] => {
+    const items: { route: Route; label: string; icon: Component }[] = [{ route: "library", label: "Play", icon: Play }];
+    if (app.status?.config.experimental === true) items.push({ route: "experimental", label: "Experimental", icon: FlaskConical });
+    items.push(
+      { route: "builds", label: "Builds", icon: LayoutList },
+      { route: "mods", label: "Mods", icon: Puzzle },
+      { route: "saves", label: "Saves", icon: Save },
+      { route: "sessions", label: "Sessions", icon: History },
+    );
+    return items;
+  });
   const more: { route: Route; label: string; icon: Component }[] = [
     { route: "awards", label: "Achievements", icon: Trophy },
     { route: "console", label: "Console", icon: Terminal },

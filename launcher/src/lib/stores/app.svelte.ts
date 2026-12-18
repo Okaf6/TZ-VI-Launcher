@@ -10,7 +10,7 @@ import type { BuildUpdate, Install, LauncherUpdate, ReleaseNote, Session, Status
 import { themeOf } from "$lib/services/themes";
 import { repoName } from "$lib/services/portwatch";
 
-export type Route = "library" | "build" | "builds" | "mods" | "sessions" | "saves" | "awards" | "console" | "system" | "portwatch" | "settings" | "themes" | "about" | "help" | "crash" | "disk";
+export type Route = "library" | "build" | "builds" | "mods" | "sessions" | "saves" | "awards" | "console" | "system" | "portwatch" | "settings" | "themes" | "about" | "help" | "crash" | "disk" | "experimental";
 
 class AppStore {
   ready = $state(false);
@@ -48,9 +48,9 @@ class AppStore {
     jobs.onFinish(async (e) => {
       toasts.show(e.text, e.ok ? "ok" : "bad");
       // An install, update, mod or shader job changed files on disk.
-      changes.bump(e.id.startsWith("shaders-") ? ["shaders"] : e.id.startsWith("mod-") ? ["mods"] : ["builds", "mods", "shaders"]);
+      changes.bump(e.id.startsWith("bring-") ? ["saves", "shaders"] : e.id.startsWith("shaders-") ? ["shaders"] : e.id.startsWith("mod-") ? ["mods"] : ["builds", "mods", "shaders"]);
       await this.refreshInstalls();
-      if (e.ok && !e.id.startsWith("mod-") && !e.id.startsWith("shaders-") && !this.status?.config.selected) await this.select(e.id);
+      if (e.ok && !e.id.startsWith("mod-") && !e.id.startsWith("shaders-") && !e.id.startsWith("bring-") && !this.status?.config.selected) await this.select(e.id);
       if (e.ok) void this.checkUpdates();
     });
     await onRun(async (id) => {

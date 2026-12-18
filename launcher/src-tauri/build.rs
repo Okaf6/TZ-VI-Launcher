@@ -91,6 +91,8 @@ const COMMANDS: &[&str] = &[
     "save_import_source",
     "save_picture",
     "shader_status",
+    "brought_list",
+    "brought_copy",
     "shader_prepare",
     "shader_clear",
     "runtime_status",
@@ -103,6 +105,8 @@ const COMMANDS: &[&str] = &[
     "notes_pending",
     "notes_seen",
     "release_notes",
+    "experimental_status",
+    "experimental_set",
 ];
 
 fn main() {

@@ -16,6 +16,25 @@ export interface Config {
   theme?: string;
   /** The shared save folder, or "" for each build's own. */
   save_dir: string;
+  /** Extra features that are still being tried. Off until turned on. */
+  experimental?: boolean;
+}
+
+/** Whether the TZ-VI menu is in the selected build's mods folder. */
+export interface ExpStatus {
+  /** The menu's own switch. */
+  menu: boolean;
+  /** The aircraft height cap. */
+  sky: boolean;
+  /** What the height cap last did, or why it is waiting. */
+  sky_note: string;
+  /** ViceHook.dll is in that mods folder. */
+  hook: boolean;
+  /** The loader sits beside the program. */
+  loader: boolean;
+  installed: boolean;
+  mods: string;
+  note: string;
 }
 
 /** One reading of this PC, for the graphs beside the console log. */
@@ -146,6 +165,20 @@ export interface BuildOption {
   about: string;
   choices: string[];
   hint: string;
+}
+
+/** Pipelines, shaders, saves or picture settings a PortWatch build already kept outside the launcher. */
+export interface BroughtPiece {
+  kind: "cache" | "saves" | "settings";
+  from: string;
+  /** The path with `%LOCALAPPDATA%` or `%APPDATA%` in front. */
+  place: string;
+  detail: string;
+  bytes: number;
+}
+
+export interface Brought {
+  pieces: BroughtPiece[];
 }
 
 /** One key of Kelvaroq's graphics.json, the file its window and F10 share. */

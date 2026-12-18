@@ -5,6 +5,7 @@
 //! Everything it keeps is under `%LOCALAPPDATA%\tzvi-launcher`.
 
 mod achievements;
+mod brought;
 mod cli_help;
 mod images;
 mod install;
@@ -12,6 +13,7 @@ mod kelvaroq;
 mod controls;
 mod crash;
 mod disk;
+mod experimental;
 mod look;
 mod mods;
 mod net;
@@ -28,6 +30,7 @@ mod setup;
 mod shaders;
 mod sessions;
 mod simpatch;
+mod sky;
 mod system;
 mod update;
 mod updates;
@@ -87,7 +90,10 @@ pub fn run() {
             look::apply(app);
             play::read_shortcut_args();
             // A run without mods the launcher did not see end: its mods go back.
-            std::thread::spawn(mods::restore_all_paused);
+            std::thread::spawn(|| {
+                mods::restore_all_paused();
+                crate::experimental::sync_all();
+            });
             Ok(())
         })
         // The window starts hidden and shows once the page has painted, so it never flashes
@@ -196,6 +202,8 @@ pub fn run() {
             saves::save_import_source,
             saves::save_picture,
             shaders::shader_status,
+            brought::brought_list,
+            brought::brought_copy,
             shaders::shader_prepare,
             shaders::shader_clear,
             runtimes::runtime_status,
@@ -208,6 +216,8 @@ pub fn run() {
             notes::notes_pending,
             notes::notes_seen,
             notes::release_notes,
+            experimental::experimental_status,
+            experimental::experimental_set,
         ])
         .run(tauri::generate_context!())
         .expect("the launcher window could not start");
