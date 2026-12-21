@@ -368,20 +368,48 @@ pub fn branch_commit(repo: &str, branch: &str) -> Option<String> {
 }
 
 /// PortWatch's flagged list includes this repository (from the cached tracker).
+/// The copies group is re-uploads. A repository the race itself names is the
+/// original, even when the scout also put that name in the copies list.
 pub fn flagged(repo: &str) -> bool {
     let Some(tracker) = std::fs::read(cache_dir().join("portwatch-tracker.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else {
         return false;
     };
     let repo = repo_name(repo).to_ascii_lowercase();
-    tracker
+    let hits: Vec<&Value> = tracker
         .get("flagged")
         .and_then(|f| f.as_array())
         .into_iter()
         .flatten()
-        .filter_map(|f| f.get("members").and_then(|m| m.as_array()))
+        .filter(|group| {
+            group
+                .get("members")
+                .and_then(|m| m.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|m| m.as_str())
+                .any(|m| repo_name(m).to_ascii_lowercase() == repo)
+        })
+        .collect();
+    if hits.is_empty() {
+        return false;
+    }
+    if hits.iter().all(|group| group.get("id").and_then(|id| id.as_str()) == Some("copies")) && race_repo(&repo) {
+        return false;
+    }
+    true
+}
+
+fn race_repo(repo: &str) -> bool {
+    let Some(community) = std::fs::read(cache_dir().join("portwatch-community.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else {
+        return false;
+    };
+    community
+        .get("builds")
+        .and_then(|b| b.as_object())
+        .into_iter()
         .flatten()
-        .filter_map(|m| m.as_str())
-        .any(|m| repo_name(m).to_ascii_lowercase() == repo)
+        .filter_map(|(_, build)| build.get("repo").and_then(|r| r.as_str()))
+        .any(|listed| repo_name(listed).to_ascii_lowercase() == repo)
 }
 
 const MODS: &str = "https://portwatch-vi.xyz/data/mods.json";

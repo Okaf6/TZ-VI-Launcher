@@ -126,11 +126,21 @@ export function repoHost(_repo: string | null): string {
   return "GitHub";
 }
 
+/** True when PortWatch's race names this repository as the build itself. */
+function raceRepo(pw: PortWatch | null, repo: string): boolean {
+  const r = lower(repoName(repo));
+  return Object.values(pw?.community?.builds ?? {}).some((b) => lower(repoName(b.repo)) === r);
+}
+
 /** The flagged group this repository is in, if PortWatch lists it. */
 export function flagOf(pw: PortWatch | null, repo: string | null) {
   if (!repo) return null;
   const r = lower(repoName(repo));
-  return (pw?.tracker?.flagged ?? []).find((f) => (f.members ?? []).some((m) => lower(repoName(m)) === r)) ?? null;
+  const hits = (pw?.tracker?.flagged ?? []).filter((f) => (f.members ?? []).some((m) => lower(repoName(m)) === r));
+  // The copies group is re-uploads. The repository the race itself links is the
+  // original, even when the scout also put that name in the copies list.
+  const kept = hits.filter((f) => f.id !== "copies" || !raceRepo(pw, repo));
+  return kept[0] ?? null;
 }
 
 export interface Block {
