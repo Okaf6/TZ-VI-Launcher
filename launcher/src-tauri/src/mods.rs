@@ -311,6 +311,28 @@ fn fetch(r: &Reporter, m: &ModDef, release: &Release, asset: &net::Asset, into: 
     fetch_from(r, m.host, m.repo, release, asset, into)
 }
 
+/// A mod from PortWatch's list: the file has to be one its own release named.
+fn fetch_listed(r: &Reporter, repo: &str, release: &Release, asset: &net::Asset, into: &Path) -> Result<PathBuf, String> {
+    if !net::listed_release(repo, &asset.url, &asset.name) {
+        return Err("that file is not from the mod's own releases".into());
+    }
+    let file = into.join(&asset.name);
+    install::download(r, &asset.url, &file, asset.size, &format!("Downloading {}", asset.name))?;
+    let sha = install::sha256_file(r, &file)?;
+    let mut want = asset.digest.clone().unwrap_or_default().trim_start_matches("sha256:").to_ascii_lowercase();
+    if want.is_empty() {
+        if let Some(sum) = net::release_sum(&asset.url, &asset.name) {
+            want = sum;
+        }
+    }
+    if !want.is_empty() && want != sha {
+        let _ = std::fs::remove_file(&file);
+        return Err(format!("{} has sha256 {sha}, its release lists {want}. Not installed.", asset.name));
+    }
+    let _ = release;
+    Ok(file)
+}
+
 fn fetch_from(r: &Reporter, host: Host, repo: &str, release: &Release, asset: &net::Asset, into: &Path) -> Result<PathBuf, String> {
     let prefix = match host {
         Host::GitHub => format!("https://github.com/{repo}/releases/download/"),
@@ -863,6 +885,8 @@ pub struct PwMod {
     works: Vec<PwWorks>,
     /// The launcher's own catalog entry for the same repository: it can install that one.
     catalog: Option<String>,
+    /// The project's own page, on whichever host PortWatch lists.
+    page: String,
 }
 
 #[derive(Serialize)]
@@ -870,6 +894,33 @@ pub struct PwMods {
     mods: Vec<PwMod>,
     age: u64,
     error: Option<String>,
+}
+
+/// PortWatch writes `owner/name` and names the host in `forge`. The launcher keeps the host
+/// in the name, so a GitLab mod is not asked of GitHub.
+fn listed_repo(m: &serde_json::Value) -> String {
+    let repo = m.get("repo").and_then(|x| x.as_str()).unwrap_or("").trim();
+    let forge = m.get("forge").and_then(|x| x.as_str()).unwrap_or("github");
+    let host = match forge {
+        "gitlab" => Some("gitlab.com"),
+        "codeberg" => Some("codeberg.org"),
+        "codefloe" => Some("codefloe.com"),
+        "gitea" => Some("gitea.com"),
+        _ => None,
+    };
+    if let Some(host) = host {
+        if !repo.contains('/') || repo.matches('/').count() == 1 {
+            return format!("{host}/{repo}");
+        }
+    }
+    if forge == "radicle" && !repo.starts_with("rad:") {
+        if let Some(url) = m.get("repoUrl").and_then(|x| x.as_str()) {
+            if let Some(rid) = url.split('/').find(|p| p.starts_with("rad:") || p.starts_with("rad%3A")) {
+                return rid.replace("rad%3A", "rad:");
+            }
+        }
+    }
+    repo.to_owned()
 }
 
 fn pw_mods(force: bool) -> PwMods {
@@ -882,8 +933,8 @@ fn pw_mods(force: bool) -> PwMods {
         .into_iter()
         .flatten()
         .filter_map(|m| {
-            let repo = text(m, "repo");
-            // Only a plain GitHub repository, never one PortWatch flags, never an archived or stale one.
+            let repo = listed_repo(m);
+            // A repository the launcher can read, never one PortWatch flags, never an archived or stale one.
             if !net::valid_repo(&repo) || net::flagged(&repo) || m.get("stale").and_then(|s| s.as_bool()) == Some(true) {
                 return None;
             }
@@ -899,6 +950,9 @@ fn pw_mods(force: bool) -> PwMods {
                 .map(|w| PwWorks { build: text(w, "build"), name: text(w, "name"), yes: count(w, "yes"), n: count(w, "n") })
                 .collect();
             let catalog = CATALOG.iter().find(|d| matches!(d.host, Host::GitHub) && d.repo.eq_ignore_ascii_case(&repo)).map(|d| d.id.to_owned());
+            let page = text(m, "repoUrl");
+            let page = if page.starts_with("https://") { page } else { format!("https://github.com/{repo}") };
+            let release = m.get("releases").and_then(|r| r.as_array()).and_then(|r| r.first());
             Some(PwMod {
                 id: text(m, "id"),
                 name: text(m, "name"),
@@ -907,11 +961,16 @@ fn pw_mods(force: bool) -> PwMods {
                 stars: count(&gh, "stars"),
                 description: text(&gh, "description"),
                 lead: text(&gh, "lead"),
-                release: gh.get("release").map(|r| text(r, "tag")).filter(|s| !s.is_empty()),
+                release: gh
+                    .get("release")
+                    .map(|r| text(r, "tag"))
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| release.map(|r| text(r, "version")).filter(|s| !s.is_empty())),
                 released: gh.get("release").map(|r| text(r, "at")).filter(|s| !s.is_empty()),
                 works,
                 catalog,
                 repo,
+                page,
             })
         })
         .collect();
@@ -988,7 +1047,7 @@ fn install_listed(r: &Reporter, m: &PwMod, build: &str) -> Result<String, String
         return Err(format!("{} goes into a build's mods folder; {} has none", m.name, inst.name));
     }
     r.send("download", "Asking for the newest release", 0, 0);
-    let answer = net::github(&m.repo, true);
+    let answer = net::project(&m.repo, true);
     let error = answer.get("error").and_then(|e| e.as_str()).map(str::to_owned);
     let found = net::releases_in(&answer).into_iter().find_map(|rel| Some((pick_asset(&rel)?, rel)));
     let (asset, release) = found.ok_or_else(|| {
@@ -998,7 +1057,7 @@ fn install_listed(r: &Reporter, m: &PwMod, build: &str) -> Result<String, String
     let app = dir.join("app");
     let work = dir.join("mod-download");
     let _ = std::fs::remove_dir_all(&work);
-    let file = fetch_from(r, Host::GitHub, &m.repo, &release, &asset, &work)?;
+    let file = fetch_listed(r, &m.repo, &release, &asset, &work)?;
 
     let id = format!("{LISTED}{}", m.id);
     let old = inst.mods.iter().position(|x| x.id == id).map(|i| inst.mods.remove(i));

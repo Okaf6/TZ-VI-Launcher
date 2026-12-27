@@ -560,7 +560,7 @@ fn start(app: AppHandle, state: &AppState, id: &str, no_mods: bool) -> Result<St
         }
         _ => {
             if install.exe.is_empty() {
-                return Err("No program was found in this build".into());
+                return Err("This package has no engine program. Its own launcher makes that program on first setup, and this launcher does not run that setup.".into());
             }
             let exe = app_dir.join(&install.exe);
             if !exe.exists() {
@@ -766,10 +766,20 @@ fn larp_env(cmd: &mut Command, exe: &Path, app_dir: &Path, controls: &str, prefs
         .env("LARP_DATA_DIR", app_dir.join("data"))
         .env("LARP_DISPLAY_MODE", "borderless")
         .env("LARP_PRELOAD_THREADS", "high");
+    // Forks that renamed the variables. The same folders, so saves and the
+    // settings file stay in this build instead of the engine's own AppData folder.
+    for prefix in ["SUSPECT", "LEONIDA"] {
+        cmd.env(format!("{prefix}_CACHE_DIR"), app_dir.join("cache"))
+            .env(format!("{prefix}_DATA_DIR"), app_dir.join("data"));
+    }
     for (var, folder) in [
         ("LARP_DLSS_PATH", "dlss"),
         ("LARP_FSR_PATH", "fsr"),
         ("LARP_STREAMLINE_DIR", "streamline"),
+        ("SUSPECT_DLSS_PATH", "dlss"),
+        ("SUSPECT_STREAMLINE_DIR", "streamline"),
+        ("LEONIDA_DLSS_PATH", "dlss"),
+        ("LEONIDA_STREAMLINE_DIR", "streamline"),
     ] {
         if bin.join(folder).is_dir() {
             cmd.env(var, bin.join(folder));

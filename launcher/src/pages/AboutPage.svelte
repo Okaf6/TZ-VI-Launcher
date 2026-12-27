@@ -23,7 +23,7 @@
   ]);
 
   const parts: { route: Route; icon: Component; title: string; body: string }[] = [
-    { route: "builds", icon: LayoutList, title: "Builds", body: "PortWatch's ranked builds. Installs from each one's own GitHub releases, or builds it from source." },
+    { route: "builds", icon: LayoutList, title: "Builds", body: "PortWatch's ranked builds. Installs from each one's own releases, or builds it from source." },
     { route: "mods", icon: Puzzle, title: "Mods", body: "PortWatch's mods list, installed into a build from the mod's own release, checked by sha256." },
     { route: "saves", icon: Save, title: "Saves", body: "Ready saves at chapter starts and story points, with a backup before every change." },
     { route: "awards", icon: Trophy, title: "Achievements", body: "Gamerscore and the unlock list, read from the story save on this PC." },

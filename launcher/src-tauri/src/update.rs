@@ -197,6 +197,9 @@ const OPEN_OK: &[&str] = &[
     "https://codeberg.org/",
     "https://git.gtahub.st/",
     "https://gtahub.st/",
+    "https://codefloe.com/",
+    "https://gitlab.com/",
+    "https://radicle.network/",
 ];
 
 /// Opens one of those pages in the browser. Other addresses are refused.

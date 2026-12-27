@@ -32,15 +32,7 @@ pub struct Found {
 }
 
 fn repo_name(repo: &str) -> String {
-    let mut s = repo.trim().trim_end_matches('/').trim_end_matches(".git").to_string();
-    let lower = s.to_ascii_lowercase();
-    for host in ["https://github.com/", "http://github.com/", "https://git.larpcity.xyz/", "http://git.larpcity.xyz/", "github.com/", "git.larpcity.xyz/"] {
-        if let Some(rest) = lower.strip_prefix(host) {
-            s = rest.to_string();
-            break;
-        }
-    }
-    s.to_ascii_lowercase()
+    crate::net::repo_name(repo).to_ascii_lowercase()
 }
 
 /// Folder names PortWatch uses for this install, when the install is one of its builds.

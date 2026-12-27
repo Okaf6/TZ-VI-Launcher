@@ -579,7 +579,7 @@ pub(crate) fn survey(mut install: &mut Install) {
     let app = build_dir(&install.id).join("app");
     let mut exes = Vec::new();
     let mut scripts = Vec::new();
-    let skip_dirs = ["cache", "data", "logs", "dlss", "fsr", "D3D12", "shader-replace", "mods"];
+    let skip_dirs = ["cache", "data", "logs", "dlss", "fsr", "D3D12", "shader-replace", "mods", "tools"];
     fn walk(base: &Path, dir: &Path, depth: u32, skip: &[&str], exes: &mut Vec<String>, scripts: &mut Vec<String>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for e in entries.flatten() {
@@ -608,7 +608,7 @@ pub(crate) fn survey(mut install: &mut Install) {
     walk(&app, &app, 0, &skip_dirs, &mut exes, &mut scripts);
     exes.sort();
     scripts.sort();
-    if foreign_launcher(&install.exe) {
+    if foreign_launcher(&install.exe) || helper_exe(&install.exe) {
         // A previous look started the build's own launcher. Drop that choice so Play
         // uses the port (vodka.exe, larp.exe) and reads its --help, not the window.
         install.exe.clear();
@@ -643,17 +643,37 @@ pub(crate) fn survey(mut install: &mut Install) {
     crate::cli_help::align(&mut install);
 }
 
-/// The emulator, not a helper: larp first, then a name like the repository's, then the biggest.
+/// Programs that prepare files. They are not the game.
+fn helper_exe(path: &str) -> bool {
+    let lower = path.replace('/', "\\").to_ascii_lowercase();
+    let stem = Path::new(path).file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    lower.starts_with("tools\\")
+        || lower.contains("\\tools\\")
+        || stem.contains("baker")
+        || stem.contains("convert")
+        || stem == "scarlett-gut"
+        || stem == "make-pack"
+        || stem.ends_with("-native")
+        || stem == "hustler"
+        || stem == "shadermaker"
+        || stem == "packtool"
+}
+
+/// The emulator, not a helper or a desktop launcher.
+/// A known engine name wins, then a name like the repository's, then the biggest
+/// program that is not a tool. A package whose own launcher has not made the
+/// engine yet (larp-more-better) gets no program.
 fn pick_exe(app: &Path, exes: &[String], repo: &str) -> String {
     let repo_name = repo.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
     let stem = |p: &String| Path::new(p).file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let size = |p: &String| std::fs::metadata(app.join(p)).map(|m| m.len()).unwrap_or(0);
-    exes.iter()
-        .find(|p| stem(p) == "larp")
-        .or_else(|| exes.iter().find(|p| stem(p) == "kelvaroq-engine"))
-        .or_else(|| exes.iter().find(|p| !repo_name.is_empty() && stem(p) == repo_name))
-        .or_else(|| exes.iter().max_by_key(|p| size(p)))
-        .cloned()
+    let engines = ["larp", "kelvaroq-engine", "vodka", "vodka-continued", "tequila", "leonida", "victory-suspect", "coroq"];
+    let usable: Vec<String> = exes.iter().filter(|p| !helper_exe(p)).cloned().collect();
+    engines
+        .iter()
+        .find_map(|name| usable.iter().find(|p| stem(p) == *name).cloned())
+        .or_else(|| usable.iter().find(|p| !repo_name.is_empty() && stem(p) == repo_name).cloned())
+        .or_else(|| usable.iter().max_by_key(|p| size(p)).cloned())
         .unwrap_or_default()
 }
 
@@ -683,9 +703,9 @@ pub fn install_release(app: AppHandle, jobs: tauri::State<Jobs>, file: ReleaseFi
     if net::flagged(&file.repo) {
         return Err("PortWatch flags this repository, so the launcher will not install it".into());
     }
-    // Only files from this build's own releases (GitHub, or LarpCity's forge).
-    let prefix = net::release_prefix(&file.repo);
-    if !file.url.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase()) || file.asset.contains(['/', '\\']) || file.asset.contains("..") {
+    // Only a file this build's own release list named. The host can be GitHub, a forge,
+    // GitLab, or a Radicle release that points at the file.
+    if !net::listed_release(&file.repo, &file.url, &file.asset) {
         return Err("that file is not from this build's own releases".into());
     }
     let lower = file.asset.to_ascii_lowercase();
@@ -702,7 +722,7 @@ pub fn install_release(app: AppHandle, jobs: tauri::State<Jobs>, file: ReleaseFi
         let archive = dir.join("download").join(&file.asset);
         download(r, &file.url, &archive, file.size, &format!("Downloading {}", file.asset))?;
         let sha = sha256_file(r, &archive)?;
-        let listed = if file.digest.trim().is_empty() && net::forge_of(&file.repo).is_some() {
+        let listed = if file.digest.trim().is_empty() && (net::forge_of(&file.repo).is_some() || file.url.contains("/releases/download/")) {
             net::release_sum(&file.url, &file.asset).unwrap_or_default()
         } else {
             file.digest.clone()
@@ -1236,6 +1256,22 @@ mod tests {
         let names = ["Kelvaroq.exe", "kelvaroq-cli.exe", r"native\kelvaroq-engine.exe"];
         let kept: Vec<String> = names.into_iter().filter(|n| !foreign_launcher(n)).map(|n| n.to_owned()).collect();
         assert_eq!(pick_exe(&dir, &kept, "fablinoo/kelvaroq"), r"native\kelvaroq-engine.exe");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_engine_is_picked_and_a_setup_package_is_not() {
+        let dir = std::env::temp_dir().join(format!("tzvi-pick-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tools")).unwrap();
+        std::fs::write(dir.join("leonida.exe"), vec![0; 8]).unwrap();
+        std::fs::write(dir.join("tools").join("make-pack.exe"), vec![0; 64]).unwrap();
+        let mandy = ["leonida.exe".to_string(), r"tools\make-pack.exe".to_string()];
+        assert_eq!(pick_exe(&dir, &mandy, "MandyFR/mandy"), "leonida.exe");
+        std::fs::write(dir.join("victory-suspect.exe"), vec![0; 8]).unwrap();
+        assert_eq!(pick_exe(&dir, &["victory-suspect.exe".to_string()], "DKSus17/Suspect"), "victory-suspect.exe");
+        let lmb = [r"tools\larp-baker.exe".to_string(), r"tools\scarlett-gut.exe".to_string()];
+        assert_eq!(pick_exe(&dir, &lmb, "larp-more-better/larp-more-better"), "");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

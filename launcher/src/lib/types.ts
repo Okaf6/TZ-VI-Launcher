@@ -243,6 +243,8 @@ export interface PwMod {
   works: PwModWorks[];
   /** The launcher's own catalog id for the same repository, which it can install. */
   catalog: string | null;
+  /** The project's own page. */
+  page: string;
 }
 
 export interface PwMods {

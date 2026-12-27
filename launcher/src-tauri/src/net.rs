@@ -122,7 +122,10 @@ pub async fn portwatch_data(force: Option<bool>) -> Value {
     tauri::async_runtime::spawn_blocking(move || portwatch(force)).await.unwrap_or(Value::Null)
 }
 
-/// `owner/name`, also when PortWatch writes `git.larpcity.xyz/owner/name` or a full page URL.
+/// The repository as PortWatch writes it, with a page URL or `github.com/` taken off.
+/// A host stays in the name (`codefloe.com/owner/name`, `rad:…@node`), so two hosts
+/// with the same owner and name stay different repositories. LarpCity's old forge
+/// prefix is dropped: that project publishes on GitHub again.
 pub fn repo_name(repo: &str) -> String {
     let mut s = repo.trim().trim_end_matches('/');
     if let Some(rest) = s.strip_suffix(".git") {
@@ -139,14 +142,59 @@ pub fn repo_name(repo: &str) -> String {
     s.to_owned()
 }
 
-/// "owner/name", in GitHub's own characters only.
-pub fn valid_repo(repo: &str) -> bool {
+fn part_ok(p: &str) -> bool {
+    !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+}
+
+fn host_ok(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    host.contains('.')
+        && !host.starts_with('.')
+        && !host.ends_with('.')
+        && host != "localhost"
+        && !host.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+}
+
+/// Where a repository lives. `owner/name` is GitHub. `host/owner/name` is that host.
+/// `rad:id` or `rad:id@node` is Radicle.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    GitHub { repo: String },
+    Forge { host: String, repo: String },
+    GitLab { repo: String },
+    Radicle { rid: String, node: String },
+}
+
+pub fn source_of(repo: &str) -> Option<Source> {
     let repo = repo_name(repo);
-    let mut parts = repo.split('/');
-    let ok = |p: Option<&str>| {
-        p.is_some_and(|p| !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)))
-    };
-    ok(parts.next()) && ok(parts.next()) && parts.next().is_none()
+    if let Some(rest) = repo.strip_prefix("rad:") {
+        let (rid, node) = rest.split_once('@').unwrap_or((rest, "iris.radicle.network"));
+        let rid_ok = rid.starts_with('z') && rid.len() >= 20 && rid.chars().all(|c| c.is_ascii_alphanumeric());
+        if rid_ok && host_ok(node) {
+            return Some(Source::Radicle { rid: format!("rad:{rid}"), node: node.to_ascii_lowercase() });
+        }
+        return None;
+    }
+    let parts: Vec<&str> = repo.split('/').collect();
+    match parts.as_slice() {
+        [owner, name] if part_ok(owner) && part_ok(name) => Some(Source::GitHub { repo: format!("{owner}/{name}") }),
+        [host, owner, name] if host_ok(host) && part_ok(owner) && part_ok(name) => {
+            let host = host.to_ascii_lowercase();
+            let path = format!("{owner}/{name}");
+            if host == "gitlab.com" {
+                Some(Source::GitLab { repo: path })
+            } else {
+                Some(Source::Forge { host, repo: path })
+            }
+        }
+        _ => None,
+    }
+}
+
+/// A repository the launcher can ask about: GitHub, a forge host, GitLab, or Radicle.
+pub fn valid_repo(repo: &str) -> bool {
+    source_of(repo).is_some()
 }
 
 /// A branch or tag name that is safe in a URL path.
@@ -186,34 +234,70 @@ fn trim_release(r: &Value) -> Value {
     })
 }
 
-/// LarpCity's forge. Releases are on GitHub again (`larpcity/larp`, `larpcity/larpcity-neo`).
-/// Kept so a repository that is still only on the forge can be named here.
-pub const LARPCITY: &str = "https://git.larpcity.xyz";
-
-/// The forge that publishes this repository, when it is not GitHub.
+/// The forge host that publishes this repository, when it is not GitHub.
 /// LarpCity moved back to GitHub, so a `larpcity/…` name is read from there.
-/// `git.larpcity.xyz/larpcity/larp` is still accepted: `repo_name` turns it into `larpcity/larp`.
-pub fn forge_of(repo: &str) -> Option<&'static str> {
-    let _ = repo_name(repo);
-    None
+pub fn forge_of(repo: &str) -> Option<String> {
+    match source_of(repo) {
+        Some(Source::Forge { host, .. }) => Some(host),
+        _ => None,
+    }
 }
 
-/// Where a release file for this repository is allowed to come from.
+/// Where a release file for this repository is allowed to come from, when the
+/// host uses the usual `/releases/download/` path. Radicle and GitLab name the
+/// file on the release itself; `listed_release` checks those.
 pub fn release_prefix(repo: &str) -> String {
-    let repo = repo_name(repo);
-    match forge_of(&repo) {
-        Some(host) => format!("{host}/{repo}/releases/download/"),
-        None => format!("https://github.com/{repo}/releases/download/"),
+    match source_of(repo) {
+        Some(Source::Forge { host, repo }) => format!("https://{host}/{repo}/releases/download/"),
+        Some(Source::GitHub { repo }) => format!("https://github.com/{repo}/releases/download/"),
+        Some(Source::GitLab { repo }) => format!("https://gitlab.com/{repo}/-/"),
+        Some(Source::Radicle { .. }) | None => String::new(),
     }
 }
 
 /// The zip of one branch.
 pub fn source_zip(repo: &str, branch: &str) -> String {
-    let repo = repo_name(repo);
-    match forge_of(&repo) {
-        Some(host) => format!("{host}/{repo}/archive/{branch}.zip"),
-        None => format!("https://codeload.github.com/{repo}/zip/refs/heads/{branch}"),
+    match source_of(repo) {
+        Some(Source::Forge { host, repo }) => format!("https://{host}/{repo}/archive/{branch}.zip"),
+        Some(Source::GitLab { repo }) => {
+            let name = repo.rsplit('/').next().unwrap_or("source");
+            format!("https://gitlab.com/{repo}/-/archive/{branch}/{name}-{branch}.zip")
+        }
+        Some(Source::Radicle { rid, node }) => format!("https://{node}/api/v1/repos/{}/archive/{branch}.zip", rid.trim_start_matches("rad:")),
+        Some(Source::GitHub { repo }) => format!("https://codeload.github.com/{repo}/zip/refs/heads/{branch}"),
+        None => format!("https://codeload.github.com/{}/zip/refs/heads/{branch}", repo_name(repo)),
     }
+}
+
+fn cache_name(repo: &str) -> Option<String> {
+    Some(match source_of(repo)? {
+        Source::GitHub { repo } => format!("gh2-{}.json", repo.replace('/', "__")),
+        Source::Forge { host, repo } => format!("forge4-{}-{}.json", host.replace('.', "_"), repo.replace('/', "__")),
+        Source::GitLab { repo } => format!("gitlab-{}.json", repo.replace('/', "__")),
+        Source::Radicle { rid, .. } => format!("rad-{}.json", rid.trim_start_matches("rad:")),
+    })
+}
+
+/// True when `url` is a file this repository's own cached release list named.
+/// Reads the cache the sheet already filled, so install does not ask the network again.
+pub fn listed_release(repo: &str, url: &str, asset: &str) -> bool {
+    if asset.contains(['/', '\\']) || asset.contains("..") || !url.starts_with("https://") || url.contains([' ', '"', '\n']) {
+        return false;
+    }
+    let Some(name) = cache_name(repo) else { return false };
+    let Some(value) = std::fs::read(cache_dir().join(name)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else {
+        return false;
+    };
+    value
+        .get("releases")
+        .and_then(|r| r.as_array())
+        .into_iter()
+        .flatten()
+        .any(|r| {
+            r.get("assets").and_then(|a| a.as_array()).into_iter().flatten().any(|a| {
+                a.get("name").and_then(|n| n.as_str()) == Some(asset) && a.get("url").and_then(|u| u.as_str()) == Some(url)
+            })
+        })
 }
 
 /// `sha256` of `name` in a SHA256SUMS.txt (`hash  file` or `hash *file`).
@@ -233,14 +317,51 @@ fn sum_of(text: &str, name: &str) -> Option<String> {
     None
 }
 
-/// One LarpCity repository, in the same shape as `github`.
-#[allow(dead_code)]
-fn forgejo(repo: &str, force: bool) -> Value {
-    let host = LARPCITY;
-    let repo = repo_name(repo);
-    let name = format!("forge3-{}.json", repo.replace('/', "__"));
+fn windows_file(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    (n.ends_with(".zip") || n.ends_with(".7z") || n.ends_with(".exe")) && !["linux", "proton", "macos", "darwin"].iter().any(|w| n.contains(w))
+}
+
+/// A release on the named host with no Windows file: the same owner, name and tag
+/// on git.gtahub.st, when that project publishes the file there. Codefloe limits
+/// downloads, and some builds put the Windows zip on GTA Hub under the same name.
+fn fill_from_gtahub(owner_repo: &str, releases: &mut [Value]) {
+    let needs = releases.iter().any(|r| {
+        r.get("assets").and_then(|a| a.as_array()).is_none_or(|a| !a.iter().any(|x| x.get("name").and_then(|n| n.as_str()).is_some_and(windows_file)))
+    });
+    if !needs {
+        return;
+    }
+    let hub = gtahub(owner_repo, false);
+    let extra = releases_in(&hub);
+    for release in releases.iter_mut() {
+        let has = release.get("assets").and_then(|a| a.as_array()).is_some_and(|a| a.iter().any(|x| x.get("name").and_then(|n| n.as_str()).is_some_and(windows_file)));
+        if has {
+            continue;
+        }
+        let tag = release.get("tag").and_then(|t| t.as_str()).unwrap_or("");
+        let Some(found) = extra.iter().find(|r| r.tag == tag) else { continue };
+        let prefix = format!("{GTAHUB}/{owner_repo}/releases/download/");
+        let assets: Vec<Value> = found
+            .assets
+            .iter()
+            .filter(|a| a.url.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase()))
+            .map(|a| json!({ "name": a.name, "size": a.size, "url": a.url, "digest": a.digest, "downloads": 0 }))
+            .collect();
+        if !assets.is_empty() {
+            release["assets"] = Value::Array(assets);
+        }
+    }
+}
+
+/// One Forgejo or Gitea repository, in the same shape as `github`.
+fn forgejo(host: &str, repo: &str, force: bool) -> Value {
+    let name = format!("forge4-{}-{}.json", host.replace('.', "_"), repo.replace('/', "__"));
+    let host = host.to_owned();
+    let repo = repo.to_owned();
     let got = cached(&name, GITHUB_AGE, force, move || {
-        let (code, body) = get(&format!("{host}/api/v1/repos/{repo}"), None)?;
+        let host_url = format!("https://{host}");
+        let (code, body) = get(&format!("{host_url}/api/v1/repos/{repo}"), None)?;
         let info: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
         if code != 200 {
             return Ok(json!({ "status": code, "message": info.get("message") }));
@@ -251,7 +372,7 @@ fn forgejo(repo: &str, force: bool) -> Value {
         // Checksums are read when a file is installed.
         let mut releases = Vec::new();
         for page in 1..=2 {
-            let Ok((rcode, rbody)) = get_for(&format!("{host}/api/v1/repos/{repo}/releases?limit=20&page={page}"), None, 90) else {
+            let Ok((rcode, rbody)) = get_for(&format!("{host_url}/api/v1/repos/{repo}/releases?limit=20&page={page}"), None, 90) else {
                 if page == 1 {
                     return Err(format!("{host} did not answer"));
                 }
@@ -274,8 +395,8 @@ fn forgejo(repo: &str, force: bool) -> Value {
                 break;
             }
         }
-        if releases.is_empty() {
-            return Err(format!("{host} sent no releases"));
+        if host != "git.gtahub.st" {
+            fill_from_gtahub(&repo, &mut releases);
         }
         Ok(json!({
             "status": 200,
@@ -294,10 +415,167 @@ fn forgejo(repo: &str, force: bool) -> Value {
     json!({ "data": got.value, "age": got.age, "error": got.error })
 }
 
-/// GitHub, or LarpCity's forge when that is where the repository lives now.
+fn gitlab(repo: &str, force: bool) -> Value {
+    let name = format!("gitlab-{}.json", repo.replace('/', "__"));
+    let repo = repo.to_owned();
+    let got = cached(&name, GITHUB_AGE, force, move || {
+        let id = repo.replace('/', "%2F");
+        let (code, body) = get(&format!("https://gitlab.com/api/v4/projects/{id}"), None)?;
+        let info: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        if code != 200 {
+            return Ok(json!({ "status": code, "message": info.get("message") }));
+        }
+        let (rcode, rbody) = get_for(&format!("https://gitlab.com/api/v4/projects/{id}/releases?per_page=20"), None, 60)?;
+        if rcode != 200 {
+            return Err(format!("GitLab answered {rcode} for the release list"));
+        }
+        let parsed: Value = serde_json::from_slice(&rbody).map_err(|_| "GitLab sent a release list that was cut off".to_string())?;
+        let Some(list) = parsed.as_array() else {
+            return Err("GitLab did not send a release list".into());
+        };
+        let releases: Vec<Value> = list.iter().map(trim_gitlab).collect();
+        Ok(json!({
+            "status": 200,
+            "repo": {
+                "branch": info.get("default_branch"),
+                "pushed": info.get("last_activity_at"),
+                "stars": info.get("star_count"),
+                "archived": info.get("archived"),
+                "license": Value::Null,
+                "description": info.get("description"),
+                "url": info.get("web_url"),
+            },
+            "releases": releases,
+        }))
+    });
+    json!({ "data": got.value, "age": got.age, "error": got.error })
+}
+
+fn trim_gitlab(r: &Value) -> Value {
+    let mut assets = Vec::new();
+    if let Some(links) = r.get("assets").and_then(|a| a.get("links")).and_then(|l| l.as_array()) {
+        for link in links {
+            let url = link.get("direct_asset_url").or_else(|| link.get("url")).and_then(|u| u.as_str()).unwrap_or("");
+            let url = url.replace("/-/blob/", "/-/raw/");
+            let name = link.get("name").and_then(|n| n.as_str()).unwrap_or("");
+            let file = url.rsplit('/').next().unwrap_or(name);
+            if url.starts_with("https://gitlab.com/") && !file.is_empty() {
+                assets.push(json!({ "name": file, "size": 0, "url": url, "digest": Value::Null, "downloads": 0 }));
+            }
+        }
+    }
+    let body: String = r.get("description").and_then(|b| b.as_str()).unwrap_or("").chars().take(3000).collect();
+    json!({
+        "tag": r.get("tag_name"),
+        "name": r.get("name"),
+        "published": r.get("released_at"),
+        "prerelease": r.get("upcoming_release"),
+        "url": r.get("_links").and_then(|l| l.get("self")),
+        "body": body,
+        "assets": assets,
+    })
+}
+
+fn radicle(rid: &str, node: &str, force: bool) -> Value {
+    let name = format!("rad-{}.json", rid.trim_start_matches("rad:"));
+    let rid = rid.to_owned();
+    let node = node.to_owned();
+    let got = cached(&name, GITHUB_AGE, force, move || {
+        let id = rid.trim_start_matches("rad:");
+        let mut nodes = vec![node.clone()];
+        if node != "iris.radicle.network" {
+            nodes.push("iris.radicle.network".into());
+        }
+        let mut info = Value::Null;
+        let mut used = node.clone();
+        let mut last = String::from("Radicle did not answer");
+        for host in &nodes {
+            match get(&format!("https://{host}/api/v1/repos/{id}"), None) {
+                Ok((200, body)) => {
+                    info = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                    used = host.clone();
+                    last.clear();
+                    break;
+                }
+                Ok((code, _)) => last = format!("{host} answered {code}"),
+                Err(e) => last = e,
+            }
+        }
+        if !last.is_empty() {
+            return Err(last);
+        }
+        let (rcode, rbody) = get_for(&format!("https://{used}/api/v1/repos/{id}/releases"), None, 40)?;
+        if rcode != 200 {
+            return Err(format!("{used} answered {rcode} for the release list"));
+        }
+        let parsed: Value = serde_json::from_slice(&rbody).map_err(|_| "Radicle sent a release list that was cut off".to_string())?;
+        let list = parsed.as_array().cloned().unwrap_or_default();
+        let releases: Vec<Value> = list.iter().map(trim_radicle).collect();
+        let project = info.get("payloads").and_then(|p| p.get("xyz.radicle.project")).and_then(|p| p.get("data"));
+        Ok(json!({
+            "status": 200,
+            "repo": {
+                "branch": info.get("defaultBranch").and_then(|b| b.as_str()).map(|b| b.trim_start_matches("refs/heads/")).unwrap_or("main"),
+                "pushed": Value::Null,
+                "stars": 0,
+                "archived": false,
+                "license": Value::Null,
+                "description": project.and_then(|p| p.get("description")),
+                "url": format!("https://radicle.network/nodes/{used}/{rid}"),
+            },
+            "releases": releases,
+        }))
+    });
+    json!({ "data": got.value, "age": got.age, "error": got.error })
+}
+
+fn trim_radicle(r: &Value) -> Value {
+    let tag = r
+        .get("tagName")
+        .and_then(|t| t.as_str())
+        .filter(|t| !t.is_empty())
+        .or_else(|| r.get("title").and_then(|t| t.as_str()))
+        .unwrap_or("release");
+    let mut assets = Vec::new();
+    if let Some(list) = r.get("artifacts").and_then(|a| a.as_array()) {
+        for art in list {
+            let name = art.get("name").and_then(|n| n.as_str()).unwrap_or("");
+            let size = art.get("metadata").and_then(|m| m.get("sizeBytes")).and_then(|s| s.as_u64()).unwrap_or(0);
+            let url = art
+                .get("locations")
+                .and_then(|l| l.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|loc| loc.get("url").and_then(|u| u.as_str()))
+                .find(|u| u.starts_with("https://") && !u.contains([' ', '"']));
+            if let Some(url) = url {
+                if !name.is_empty() && !name.contains(['/', '\\']) {
+                    assets.push(json!({ "name": name, "size": size, "url": url, "digest": Value::Null, "downloads": 0 }));
+                }
+            }
+        }
+    }
+    let published = r.get("createdAt").and_then(|t| t.as_i64()).map(|t| t.to_string());
+    json!({
+        "tag": tag,
+        "name": r.get("title"),
+        "published": published,
+        "prerelease": false,
+        "url": Value::Null,
+        "body": "",
+        "assets": assets,
+    })
+}
+
+/// The repository PortWatch named, from the host that name points at.
 pub fn project(repo: &str, force: bool) -> Value {
-    let repo = repo_name(repo);
-    if forge_of(&repo).is_some() { forgejo(&repo, force) } else { github(&repo, force) }
+    match source_of(repo) {
+        Some(Source::Forge { host, repo }) => forgejo(&host, &repo, force),
+        Some(Source::GitLab { repo }) => gitlab(&repo, force),
+        Some(Source::Radicle { rid, node }) => radicle(&rid, &node, force),
+        Some(Source::GitHub { repo }) => github(&repo, force),
+        None => json!({ "data": Value::Null, "age": 0, "error": "not a repository the launcher can read" }),
+    }
 }
 
 pub fn github(repo: &str, force: bool) -> Value {
@@ -344,7 +622,7 @@ pub fn github(repo: &str, force: bool) -> Value {
 pub async fn github_info(repo: String, force: Option<bool>) -> Result<Value, String> {
     let repo = repo_name(&repo);
     if !valid_repo(&repo) {
-        return Err("not a GitHub repository name".into());
+        return Err("not a repository the launcher can read".into());
     }
     let force = force.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || project(&repo, force)).await.map_err(|e| e.to_string())
@@ -356,15 +634,33 @@ pub fn branch_commit(repo: &str, branch: &str) -> Option<String> {
     if !valid_repo(&repo) || !valid_ref(branch) {
         return None;
     }
-    if forge_of(&repo).is_some() {
-        let (code, body) = get(&format!("{LARPCITY}/api/v1/repos/{repo}/commits?sha={branch}&limit=1"), None).ok()?;
-        let list: Value = serde_json::from_slice(&body).ok()?;
-        let sha = list.as_array()?.first()?.get("sha")?.as_str()?.to_owned();
-        return (code == 200 && sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha);
+    match source_of(&repo)? {
+        Source::Forge { host, repo } => {
+            let (code, body) = get(&format!("https://{host}/api/v1/repos/{repo}/commits?sha={branch}&limit=1"), None).ok()?;
+            let list: Value = serde_json::from_slice(&body).ok()?;
+            let sha = list.as_array()?.first()?.get("sha")?.as_str()?.to_owned();
+            (code == 200 && sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
+        }
+        Source::GitLab { repo } => {
+            let id = repo.replace('/', "%2F");
+            let (code, body) = get(&format!("https://gitlab.com/api/v4/projects/{id}/repository/commits/{branch}"), None).ok()?;
+            let info: Value = serde_json::from_slice(&body).ok()?;
+            let sha = info.get("id")?.as_str()?.to_owned();
+            (code == 200 && sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
+        }
+        Source::Radicle { rid, node } => {
+            let id = rid.trim_start_matches("rad:");
+            let (code, body) = get(&format!("https://{node}/api/v1/repos/{id}"), None).ok()?;
+            let info: Value = serde_json::from_slice(&body).ok()?;
+            let sha = info.get("payloads")?.get("xyz.radicle.project")?.get("meta")?.get("head")?.as_str()?.to_owned();
+            (code == 200 && sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
+        }
+        Source::GitHub { repo } => {
+            let (code, body) = get(&format!("https://api.github.com/repos/{repo}/commits/{branch}"), Some("application/vnd.github.sha")).ok()?;
+            let sha = String::from_utf8(body).ok()?.trim().to_owned();
+            (code == 200 && sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
+        }
     }
-    let (code, body) = get(&format!("https://api.github.com/repos/{repo}/commits/{branch}"), Some("application/vnd.github.sha")).ok()?;
-    let sha = String::from_utf8(body).ok()?.trim().to_owned();
-    (code == 200 && sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then_some(sha)
 }
 
 /// PortWatch's flagged list includes this repository (from the cached tracker).
@@ -412,11 +708,11 @@ fn race_repo(repo: &str) -> bool {
         .any(|listed| repo_name(listed).to_ascii_lowercase() == repo)
 }
 
-const MODS: &str = "https://portwatch-vi.xyz/data/mods.json";
+const MODS: &str = "https://portwatch-vi.xyz/api/mods";
 
-/// PortWatch's mod list (`data/mods.json`, what its Mods page shows): (value, age in s, error).
+/// PortWatch's mod list (`/api/mods`): (value, age in s, error).
 pub fn portwatch_mods(force: bool) -> (Value, u64, Option<String>) {
-    let c = cached("portwatch-mods.json", PORTWATCH_AGE, force, || json_of(MODS));
+    let c = cached("portwatch-mods-api.json", PORTWATCH_AGE, force, || json_of(MODS));
     (c.value, c.age, c.error)
 }
 
@@ -513,7 +809,8 @@ pub fn text_of(url: &str) -> Result<String, String> {
 /// `branch_commit`, kept for an hour.
 pub fn branch_commit_cached(repo: &str, branch: &str, force: bool) -> Option<String> {
     let repo = repo_name(repo);
-    let name = format!("commit-{}-{}.json", repo.replace('/', "__"), branch.replace(['/', '\\'], "_"));
+    let safe: String = repo.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '.' { c } else { '_' }).collect();
+    let name = format!("commit-{}-{}.json", safe, branch.replace(['/', '\\'], "_"));
     let (repo, branch) = (repo.to_owned(), branch.to_owned());
     let got = cached(&name, GITHUB_AGE, force, move || {
         branch_commit(&repo, &branch).map(Value::String).ok_or_else(|| "no answer".to_owned())
@@ -533,6 +830,11 @@ mod tests {
         assert_eq!(repo_name("git.larpcity.xyz/larpcity/larp"), "larpcity/larp");
         assert_eq!(repo_name("https://git.larpcity.xyz/larpcity/larp"), "larpcity/larp");
         assert_eq!(forge_of("Okaf6/TZ-VI-Launcher"), None);
+        assert_eq!(forge_of("codefloe.com/ClemEsBot1/vodka-continued").as_deref(), Some("codefloe.com"));
+        assert!(valid_repo("rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b@iris.radicle.network"));
+        assert!(valid_repo("gitlab.com/rdtg/propeller-hat-mod"));
+        assert!(!valid_repo("localhost/owner/name"));
+        assert_eq!(release_prefix("codefloe.com/ClemEsBot1/vodka-continued"), "https://codefloe.com/ClemEsBot1/vodka-continued/releases/download/");
         assert_eq!(release_prefix("git.larpcity.xyz/larpcity/larp"), "https://github.com/larpcity/larp/releases/download/");
         assert_eq!(release_prefix("larpcity/larp"), "https://github.com/larpcity/larp/releases/download/");
         assert_eq!(source_zip("larpcity/larpcity-neo", "main"), "https://codeload.github.com/larpcity/larpcity-neo/zip/refs/heads/main");

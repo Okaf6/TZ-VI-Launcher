@@ -12,7 +12,7 @@ export const RT_OPTIONS: { value: RtMode; label: string }[] = [
 
 const lower = (s: string | null | undefined) => (s ?? "").toLowerCase();
 
-/** `owner/name`. PortWatch writes LarpCity as `git.larpcity.xyz/larpcity/larp`; installs keep `larpcity/larp`. */
+/** The repository as PortWatch writes it. GitHub and LarpCity's old forge prefix come off; any other host stays. */
 export function repoName(repo: string | null | undefined): string {
   let s = (repo ?? "").trim().replace(/\/+$/, "").replace(/\.git$/i, "");
   s = s.replace(/^https?:\/\//i, "").replace(/^www\./i, "");
@@ -116,13 +116,30 @@ export function entries(pw: PortWatch | null, rt: RtMode): Entry[] {
   return list;
 }
 
-/** The page for this repository. LarpCity publishes on GitHub again; a forge host in the name is stripped. */
+/** The page for this repository, on the host PortWatch named. */
 export function repoPage(repo: string): string {
-  return `https://github.com/${repoName(repo)}`;
+  const name = repoName(repo);
+  if (name.startsWith("rad:")) {
+    const [rid, node] = name.slice(4).split("@");
+    return `https://radicle.network/nodes/${node || "iris.radicle.network"}/rad:${rid}`;
+  }
+  const parts = name.split("/");
+  if (parts.length === 3 && (parts[0] ?? "").includes(".")) return `https://${name}`;
+  return `https://github.com/${name}`;
 }
 
 /** The short name of the site that publishes this repository. */
-export function repoHost(_repo: string | null): string {
+export function repoHost(repo: string | null): string {
+  const name = repoName(repo);
+  if (name.startsWith("rad:")) return "Radicle";
+  const host = name.split("/")[0] ?? "";
+  if (name.split("/").length === 3 && host.includes(".")) {
+    if (host === "gitlab.com") return "GitLab";
+    if (host === "codefloe.com") return "Codefloe";
+    if (host === "codeberg.org") return "Codeberg";
+    if (host === "git.gtahub.st") return "GTA Hub";
+    return host;
+  }
   return "GitHub";
 }
 
@@ -169,7 +186,7 @@ export function blockOf(pw: PortWatch | null, e: Entry): Block | null {
   const sameRepo = !effortRepo || effortRepo === lower(repoName(e.repo));
   const missing = sameRepo ? e.effort?.stats?.missingStatus : undefined;
   if (missing === 451) return { label: "Taken down (DMCA)", tone: "bad" };
-  if (missing === 404) return { label: "Gone from GitHub", tone: "bad" };
+  if (missing === 404) return { label: "Gone", tone: "bad" };
   return null;
 }
 

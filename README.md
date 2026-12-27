@@ -4,7 +4,7 @@
 
 <h1 align="center">TZ-VI Launcher</h1>
 
-<p align="center"><strong>One window for the PC builds of the Xbox Series game.</strong> It lists the community builds from <a href="https://portwatch-vi.xyz/#top">PortWatch</a> with their measured stats. It installs a build from its GitHub release, or builds it from its source. Then it starts the build on your own copy of the game.</p>
+<p align="center"><strong>One window for the PC builds of the Xbox Series game.</strong> It lists the community builds from <a href="https://portwatch-vi.xyz/#top">PortWatch</a> with their measured stats. It installs a build from the host PortWatch names, or builds it from its source. Then it starts the build on your own copy of the game.</p>
 
 <p align="center">Nothing from the game is in this repository or in a release. You supply the game folder (the one with <code>game_scarlett_master.exe</code>). GPL-3.0-or-later.</p>
 
@@ -43,9 +43,10 @@
 
 - **Builds**: PortWatch's top list: score, fps and fps range, how often it works, crashes an
   hour, video memory, testers, picture scores, and fps by card, with ray tracing off or on.
-  Builds taken down from GitHub and repositories flagged as malware are shown but never offered.
-- **Install**: the files from a build's own GitHub releases (the full Windows zip that fits
-  your card is suggested). The sha256 is checked against GitHub's own value. Updates unpack
+  Builds taken down and repositories flagged as malware are shown but never offered.
+- **Install**: the files from a build's own releases on the host PortWatch names (GitHub,
+  Codefloe, GitLab, Radicle, or GTA Hub). The full Windows zip that fits your card is
+  suggested. The sha256 is checked against the value that release lists. Updates unpack
   over the old files and keep the build's shader cache and data.
 - **Build from source**: for builds with no release, the launcher downloads the source and
   runs `cargo build --release`. You need [Rust](https://rustup.rs/) and Visual Studio's C++
@@ -61,8 +62,8 @@
   left out.
 - **Saves**: built-in saves to start from any chapter, a shared save folder for every build,
   and backups before each change.
-- **Mods**: PortWatch's mods list, with likes, stars and the builds players say each works
-  on; some install in one click.
+- **Mods**: PortWatch's mods list (`/api/mods`), with likes, stars and the builds players say
+  each works on; some install in one click from the mod's own release.
 
 ## Builds it knows
 
@@ -90,6 +91,6 @@ which is not in the repository; without it the launcher builds with none.
 
 ## Where it keeps things
 
-`%LOCALAPPDATA%\tzvi-launcher`: `launcher.json` (your choices), `cache\` (PortWatch and GitHub
+`%LOCALAPPDATA%\tzvi-launcher`: `launcher.json` (your choices), `cache\` (PortWatch and release
 answers), and `builds\<build>\`. Each build has `app\` (what runs, with its own cache, data and
 logs) and, if made here, `src\` and `target\`.

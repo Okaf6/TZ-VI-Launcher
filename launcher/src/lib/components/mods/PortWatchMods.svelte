@@ -1,6 +1,5 @@
 <script lang="ts">
   import { ExternalLink, Heart, Star, Check, Tag } from "@lucide/svelte";
-  import GithubMark from "$lib/components/ui/GithubMark.svelte";
   import type { Snippet } from "svelte";
   import { api } from "$lib/api/commands";
   import { app } from "$lib/stores/app.svelte";
@@ -118,8 +117,8 @@
             </div>
           {/if}
           <div class="flex items-center gap-1.5">
-            <Button size="sm" variant="ghost" onclick={() => void app.run(() => api.openUrl(`https://github.com/${m.repo}`))}><GithubMark />GitHub</Button>
-            {#if m.release}<Button size="sm" variant="ghost" onclick={() => void app.run(() => api.openUrl(`https://github.com/${m.repo}/releases`))}><Tag class="size-3.5" />Releases</Button>{/if}
+            <Button size="sm" variant="ghost" onclick={() => void app.run(() => api.openUrl(m.page))}><ExternalLink class="size-3.5" />Project</Button>
+            {#if m.release}<Button size="sm" variant="ghost" onclick={() => void app.run(() => api.openUrl(m.page.includes("github.com") ? `${m.page.replace(/\/$/, "")}/releases` : m.page))}><Tag class="size-3.5" />Releases</Button>{/if}
           </div>
           {#if controls}{@render controls(m)}{/if}
         </article>
