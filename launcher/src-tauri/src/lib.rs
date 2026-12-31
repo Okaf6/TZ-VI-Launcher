@@ -26,6 +26,7 @@ mod fps;
 mod revive_cfg;
 mod runtimes;
 mod saves;
+mod servers;
 mod setup;
 mod shaders;
 mod sessions;
@@ -173,6 +174,8 @@ pub fn run() {
             mods::set_mod_file,
             mods::mod_settings,
             mods::save_mod_setting,
+            servers::servers_list,
+            servers::server_join,
             sessions::sessions,
             sessions::clear_sessions,
             sessions::delete_session,

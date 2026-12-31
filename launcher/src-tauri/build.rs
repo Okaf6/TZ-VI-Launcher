@@ -54,6 +54,8 @@ const COMMANDS: &[&str] = &[
     "set_mod_file",
     "mod_settings",
     "save_mod_setting",
+    "servers_list",
+    "server_join",
     "sessions",
     "clear_sessions",
     "delete_session",

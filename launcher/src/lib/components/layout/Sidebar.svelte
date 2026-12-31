@@ -1,6 +1,6 @@
 <script lang="ts">
   import { DropdownMenu } from "bits-ui";
-  import { Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, ArrowUpCircle, Download, Save, Trophy, Radar, Info, LifeBuoy, HardDrive, Palette, ChevronRight, CircleHelp, Plus, FolderInput, FlaskConical } from "@lucide/svelte";
+  import { Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, ArrowUpCircle, Download, Save, Trophy, Radar, Info, LifeBuoy, HardDrive, Palette, ChevronRight, CircleHelp, Plus, FolderInput, FlaskConical, Globe } from "@lucide/svelte";
   import type { Component } from "svelte";
   import { api } from "$lib/api/commands";
   import { app, type Route } from "$lib/stores/app.svelte";
@@ -15,6 +15,7 @@
     items.push(
       { route: "builds", label: "Builds", icon: LayoutList },
       { route: "mods", label: "Mods", icon: Puzzle },
+      { route: "servers", label: "Servers", icon: Globe },
       { route: "saves", label: "Saves", icon: Save },
       { route: "sessions", label: "Sessions", icon: History },
     );

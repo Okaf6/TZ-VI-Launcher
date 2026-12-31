@@ -200,6 +200,7 @@ const OPEN_OK: &[&str] = &[
     "https://codefloe.com/",
     "https://gitlab.com/",
     "https://radicle.network/",
+    "https://americasm.tech/",
 ];
 
 /// Opens one of those pages in the browser. Other addresses are refused.

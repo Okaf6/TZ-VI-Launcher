@@ -50,6 +50,7 @@ import type {
   ReleaseNote,
   RuntimeList,
   SetupReport,
+  Servers,
 } from "$lib/types";
 
 /** The Rust side reports errors as plain strings. */
@@ -147,6 +148,10 @@ export const api = {
   setTitlePreset: (id: string, preset: TitlePreset) => invoke<TitleView>("set_title_preset", { id, preset }),
   discardPendingSettings: (id: string) => invoke<TitleView>("discard_pending_settings", { id }),
   portwatchMods: (force = false) => invoke<PwMods>("portwatch_mods", { force }),
+
+  // servers
+  servers: (force = false) => invoke<Servers>("servers_list", { force }),
+  serverJoin: (id: string) => invoke<void>("server_join", { id }),
 
   // play
   play: (id: string, noMods = false) => invoke<Status>("play", { id, noMods }),
