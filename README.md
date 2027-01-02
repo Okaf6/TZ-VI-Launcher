@@ -64,6 +64,9 @@
   and backups before each change.
 - **Mods**: PortWatch's mods list (`/api/mods`), with likes, stars and the builds players say
   each works on; some install in one click from the mod's own release.
+- **Servers**: the public servers of [AmericasM](https://americasm.tech), a multiplayer
+  program of its own. Join opens the installed AmericasM on that server; the launcher does not
+  ship or download it. The list is read from americasm.tech when the page is open.
 
 ## Builds it knows
 

@@ -74,6 +74,8 @@
     "allow-set-mod-file",
     "allow-mod-settings",
     "allow-save-mod-setting",
+    "allow-servers-list",
+    "allow-server-join",
     "allow-sessions",
     "allow-clear-sessions",
     "allow-delete-session",

@@ -247,6 +247,26 @@ export interface PwMod {
   page: string;
 }
 
+/** One of AmericasM's public servers. Its owner writes the texts. */
+export interface Server {
+  id: string;
+  name: string;
+  about: string;
+  tags: string[];
+  players: number;
+  /** 0 when the server does not say. */
+  max: number;
+  whitelist: boolean;
+}
+
+export interface Servers {
+  servers: Server[];
+  /** AmericasM is installed on this PC. */
+  installed: boolean;
+  age: number;
+  error: string | null;
+}
+
 export interface PwMods {
   mods: PwMod[];
   age: number;

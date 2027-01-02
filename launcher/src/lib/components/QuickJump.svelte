@@ -3,7 +3,7 @@
   // Everything is matched here, on the PC: nothing is sent anywhere.
   import { Dialog } from "bits-ui";
   import {
-    Search, CornerDownLeft, Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, Save, Trophy, Radar, Info, LifeBuoy, HardDrive, Boxes, PowerOff, Sparkles, SlidersHorizontal, Keyboard, FolderOpen, Gamepad2, Palette, CircleHelp, FlaskConical,
+    Search, CornerDownLeft, Play, LayoutList, Puzzle, History, Terminal, Cpu, Settings, Save, Trophy, Radar, Info, LifeBuoy, HardDrive, Boxes, PowerOff, Sparkles, SlidersHorizontal, Keyboard, FolderOpen, Gamepad2, Palette, CircleHelp, FlaskConical, Globe,
   } from "@lucide/svelte";
   import type { Component } from "svelte";
   import { api } from "$lib/api/commands";
@@ -32,6 +32,7 @@
     { route: "library", title: "Play", icon: Play, words: "home start library jump back" },
     { route: "builds", title: "Builds", icon: LayoutList, words: "install download update releases" },
     { route: "mods", title: "Mods", icon: Puzzle, words: "plugins addons dll" },
+    { route: "servers", title: "Servers", icon: Globe, words: "multiplayer online americasm join play together" },
     { route: "saves", title: "Saves", icon: Save, words: "save games backups import export" },
     { route: "awards", title: "Achievements", icon: Trophy, words: "gamerscore unlocked awards xbox list" },
     { route: "sessions", title: "Sessions", icon: History, words: "fps frame rate history played" },

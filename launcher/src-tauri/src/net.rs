@@ -716,6 +716,16 @@ pub fn portwatch_mods(force: bool) -> (Value, u64, Option<String>) {
     (c.value, c.age, c.error)
 }
 
+const AMERICASM: &str = "https://americasm.tech/v1/directory";
+/// Player counts change by the minute.
+const SERVERS_AGE: Duration = Duration::from_secs(60);
+
+/// AmericasM's public servers: (value, age in s, error).
+pub fn americasm(force: bool) -> (Value, u64, Option<String>) {
+    let c = cached("americasm-servers.json", SERVERS_AGE, force, || json_of(AMERICASM));
+    (c.value, c.age, c.error)
+}
+
 pub const GTAHUB: &str = "https://git.gtahub.st";
 
 /// Releases on git.gtahub.st (Forgejo: the same fields as GitHub's), cached the same way.
